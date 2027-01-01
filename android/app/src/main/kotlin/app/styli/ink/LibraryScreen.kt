@@ -403,7 +403,13 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
     // after every sync pass (a note that arrives as not here changes no file, so the library does not see it).
     var notHere by remember { mutableStateOf(emptyList<SyncCore.NotHere>()) }
     LaunchedEffect(ui.version, sync.status.paired, sync.status.lastSync) {
-        notHere = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.notHere() }.getOrDefault(emptyList()) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // At a start as they were last time, until the core has opened and answered; one that can't answer changes nothing.
+            if (notHere.isEmpty()) sync.lastShown("nothere")?.let { runCatching { sync.parseNotHere(it) }.getOrNull() }?.let { notHere = it }
+            val json = runCatching { sync.notHereJson() }.getOrNull() ?: return@withContext
+            val now = runCatching { sync.parseNotHere(json) }.getOrNull() ?: return@withContext
+            if (now != notHere) { notHere = now; sync.keepShown("nothere", json) }
+        }
     }
     // A switch to Full sync that the app stopped in the middle of (see SyncCore.Storage.fullSyncPending): asked once a run.
     var fullSyncUnfinished by remember { mutableStateOf(false) }
@@ -494,11 +500,8 @@ fun LibraryScreen(lib: Library, ui: LibUi, settings: AppSettings, storage: Stora
                             ui.say("Allow the microphone in Audire first, then record into any note.")
                         } else {
                             val rel = (lib.path(folder) + (file.name + ext)).joinToString("/")
-                            cscope.launch {
-                                val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { sync.noteId(rel) }.getOrDefault("") }
-                                if (id.isNotEmpty()) AudireService.start(context, id)
-                                else ui.say("That note isn't ready to record into yet.")
-                            }
+                            AudireLive.starting = true
+                            AudireService.start(context, find = rel)
                         }
                     })
                 }
@@ -1977,11 +1980,16 @@ internal fun SoftChip(selected: Boolean, text: String, special: Boolean = false,
     }
 }
 
+private val coverTexts = android.util.LruCache<NoteFile, Pair<Long, String>>(200)
+
 /** A Markdown file's cover: a white page with the first lines of its text, read again whenever the file changes. */
 @Composable
 private fun MarkdownCover(file: NoteFile, width: Dp, height: Dp, modifier: Modifier) {
     val sty = LocalSty.current
-    val text by produceState<String?>(null, file, file.modified) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { markdownCoverText(file) } }
+    // The text read last time shows from the first frame, so a page come back to is not blank first.
+    val text by produceState(coverTexts[file]?.takeIf { it.first == file.modified }?.second, file, file.modified) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { markdownCoverText(file) }.also { coverTexts.put(file, file.modified to it) }
+    }
     Box(modifier.size(width, height)) {
         val aspect = 0.75f
         val h = minOf(height, width / aspect)

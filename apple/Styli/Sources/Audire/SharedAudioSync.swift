@@ -13,7 +13,7 @@ enum SharedAudioSync {
         guard !running, core.api != nil, let group = AppGroup.containerURL else { return }
         running = true
         defer { running = false }
-        guard let json = try? await core.call({ try $0.audireJSON() }), let list = (try? Audire.parseList(json))?.0 else { return }
+        guard let json = try? await core.callSlow({ try $0.audireJSON() }), let list = (try? Audire.parseList(json))?.0 else { return }
         let fm = FileManager.default
         let dir = group.appendingPathComponent("shared-audio", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)

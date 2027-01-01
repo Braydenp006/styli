@@ -2,6 +2,7 @@ package audire
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -214,5 +215,17 @@ func TestFoldersNest(t *testing.T) {
 	got := strings.Join(Folders(root), ",")
 	if want := "Audire/Home,Audire/Work,Audire/Work/Team"; got != want {
 		t.Fatalf("Folders = %s, want %s", got, want)
+	}
+}
+
+// A control character in a transcript used to make the answer invalid JSON, so the recording would not open.
+func TestCueJSONHoldsAnyText(t *testing.T) {
+	b, err := json.Marshal([]Cue{{Start: time.Second, End: 2 * time.Second, Text: "bell \a and \x01 \U0001F600"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []struct{ Text string }
+	if err := json.Unmarshal(b, &got); err != nil || got[0].Text != "bell \a and \x01 \U0001F600" {
+		t.Fatalf("%s: %v", b, err)
 	}
 }

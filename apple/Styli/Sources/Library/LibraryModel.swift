@@ -44,6 +44,9 @@ final class LibraryModel: ObservableObject {
     let ui = LibUi()
     let settings = AppSettings()
 
+    /// The atrium's notes that are not on this device, as the Tabularium last had them: it is made anew each time it shows.
+    var notHere: [SyncCore.NotHere] = []
+
     private var wanted: NoteFile? // read this note's pages before the others
     private var toRead: [NoteFile] = [] // the others, the next one last (made again whenever the library changes)
     private var reading = false
@@ -123,7 +126,7 @@ final class LibraryModel: ObservableObject {
     func close() {
         timer?.invalidate(); timer = nil; looking = false
         if let v = vault, let l = lib { v.save(l); try? v.writeSettings(settings.snapshot()); v.lock.shut() }
-        vault = nil; lib = nil; root = nil; open = nil; openPage = nil; markdown = nil; settling = nil; wanted = nil
+        vault = nil; lib = nil; root = nil; notHere = []; open = nil; openPage = nil; markdown = nil; settling = nil; wanted = nil
     }
 
     /// Call after changing the library, so lists draw again and any note brought back gets its pages read.

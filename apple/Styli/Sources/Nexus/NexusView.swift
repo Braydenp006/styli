@@ -43,8 +43,11 @@ struct NexusView: View {
     @StateObject private var paths = PathController()
     @State private var pathsOpen = false // the Paths section: a panel beside the map, or a sheet under it on a narrower screen
     @State private var fromTour = false // the tour's map is showing: it goes as soon as the tour ends
+    @State private var answered = false // the core has been heard since the app started: until then a kept map can't say how old it is
     @State private var lastMap: String? // the map as last read, so a read with nothing new leaves the chart as it is
-    @State private var loads = 0 // each map read is a new chart, so nothing of an older map is kept
+    @State private var loads = 0 // each map read is a new chart, so nothing of an older map is kept but the two below
+    @State private var cam: NexusCam? // where the view is, and the note picked: kept when a newer map takes a map's place
+    @State private var picked = -1
     @State private var openGroups: Set<Int> = []
     @State private var showing: Int? // a note picked in the list, for the map to show with its card
     @State private var onlyTopic: Int? // a topic picked in the list, shown on the map with the rest stepped back
@@ -189,7 +192,7 @@ struct NexusView: View {
                     VStack(spacing: 0) {
                         chrome(m).padding(.leading, sideBarRoom).padding(.trailing, statusColumn) // the map runs under the standing bar and the Duo's status column; its head clears both
                         ZStack(alignment: .topLeading) {
-                            NexusChart(m: m, local: local, shown: !asList && visible, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, matched: matched(m), onOpen: { opening = $0 },
+                            NexusChart(m: m, local: local, shown: !asList && visible, view: $cam, picked: $picked, showing: $showing, paths: paths, pathsOpen: pathsOpen, showPaths: showPaths, onlyTopic: onlyTopic, matched: matched(m), onOpen: { opening = $0 },
                                        reveal: fromTour && tour?.reveal == true, tourRoute: fromTour && tour?.showPath == true ? tour?.route : nil) // only ever on the sample map they are for
                                 .id(loads).opacity(asList ? 0 : 1).allowsHitTesting(!asList)
                                 // On the Duo the chart runs to the screen's right and bottom edges: set in there so its rim's
@@ -199,7 +202,7 @@ struct NexusView: View {
                                 NexusListView(m: m, onPick: { asList = false; showing = $0 }, open: $openGroups, local: local, onOnlyTopic: { onlyTopic = $0; asList = false }).background(Sty.bg)
                             }
                             // While the atrium can't be reached the map says so: how old the kept map is, or why there is none yet.
-                            if let line = m.savedLine, !savedGone, !asList {
+                            if let line = m.savedLine, answered, !savedGone, !asList {
                                 Text(line).font(StyType.small).foregroundStyle(Sty.inkMuted)
                                     .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
                                     .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
@@ -218,6 +221,7 @@ struct NexusView: View {
         .task(id: "\(visible)-\(core.api != nil)-\(core.openError ?? "")-\(folder.url != nil)-\(tour != nil)") {
             paths.core = core; paths.root = folder.url
             if tour == nil && fromTour { fromTour = false; load = .loading }
+            await showLast()
             guard visible || tour != nil else { return }
             await read()
             // A first ask can fail while the core is still finding out that the atrium is out of reach; asked again a
@@ -241,10 +245,29 @@ struct NexusView: View {
         .task { try? await Task.sleep(for: .seconds(8)); withAnimation(styMotion(.easeOut(duration: 0.3))) { savedGone = true } }
     }
 
+    /// The map as it was last time, at once: the core may still be opening, and the atrium can take seconds to answer. Made
+    /// ready behind the page the app starts on, a second after it, so the first tap on the Nexus finds it drawn.
+    private func showLast() async {
+        guard tour == nil, let root = folder.url, case .loading = load else { return }
+        if !visible { try? await Task.sleep(for: .seconds(1)) }
+        guard !Task.isCancelled, let (json, map) = try? await offMain({ try LastShown.nexus.read(root).map { ($0, try NexusMap.parse($0)) } }),
+              !Task.isCancelled, case .loading = load else { return }
+        show(map, json)
+    }
+
+    /// Puts [map] up in place of the one showing, keeping where the view was and the note picked in it.
+    private func show(_ map: NexusMap, _ json: String?) {
+        if case .ready(let was) = load, json != nil, lastMap != nil {
+            picked = picked >= 0 ? map.ids.firstIndex(of: was.ids[picked]) ?? -1 : -1
+            if let t = onlyTopic, was.topicName != map.topicName || t >= map.topicName.count { onlyTopic = nil }
+        } else { cam = nil; picked = -1; onlyTopic = nil }
+        load = .ready(map); lastMap = json; loads += 1; openGroups = []
+    }
+
     /// A read the tour (or a newer read) has overtaken is cancelled, and must not put its map over the one shown now: tapped
     /// through fast, the tour drew the sample's path on the person's own, smaller map, and the app closed.
     private func read() async {
-        if let tour { load = .ready(tour.map); lastMap = nil; loads += 1; fromTour = true; return }
+        if let tour { show(tour.map, nil); fromTour = true; return }
         if fromTour { fromTour = false; load = .loading } // not a moment of the sample map once the tour is over
         guard let api = core.api else {
             switch NexusMap.readiness(hasCore: false, openError: core.openError, hasFolder: folder.url != nil,
@@ -261,20 +284,24 @@ struct NexusView: View {
         case .loading: if case .ready = load {} else { load = .loading }; return
         case .fetch: if case .ready = load {} else { load = .loading }
         }
+        // The first time after an update nothing was last shown: the core's own kept map shows while the atrium is asked.
+        if case .loading = load, let (json, map) = try? await offMain({ let j = api.nexusKept(); return (j, try NexusMap.parse(j)) }),
+           !Task.isCancelled { show(map, json) }
         do {
             let json = try await offMain { try api.nexus() }
             let slow = UserDefaults.standard.double(forKey: "styliSlowNexus") // the tours' test: a large map can take this many seconds
             if slow > 0 { try? await offMain { Thread.sleep(forTimeInterval: slow) } }
             if Task.isCancelled { return }
+            answered = true
             // The tab is read again each time it shows; an unchanged map keeps the chart, and with it where the view was.
             var same = json == lastMap
             if case .ready = load {} else { same = false }
             if !same {
-                let map = try NexusMap.parse(json)
-                load = .ready(map)
+                let map = try await offMain { try NexusMap.parse(json) }
+                if Task.isCancelled { return }
+                show(map, json)
+                LastShown.nexus.keep(json, folder.url)
                 await WidgetSync.refreshNexus(map) // the widget's chart is the map as last read
-                lastMap = json
-                loads += 1; openGroups = []
             }
         } catch {
             if Task.isCancelled { return }
@@ -424,6 +451,8 @@ private struct NexusChart: View {
     let m: NexusMap
     let local: [String: LocalNote]?
     let shown: Bool
+    @Binding var view: NexusCam?
+    @Binding var picked: Int
     @Binding var showing: Int?
     @ObservedObject var paths: PathController
     let pathsOpen: Bool
@@ -445,8 +474,6 @@ private struct NexusChart: View {
     @StateObject private var tilt = TiltReader()
     @State private var prep: NexusPrep?
     @State private var stage = CGSize.zero
-    @State private var view: NexusCam?
-    @State private var picked = -1
     @State private var settleTask: Task<Void, Never>? = nil // the bar comes back once the map goes still
     @State private var flight: Task<Void, Never>?
     // A pinch or drag under way: the view it started from, and how far it has gone.

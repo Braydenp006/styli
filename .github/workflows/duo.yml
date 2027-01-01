@@ -157,7 +157,7 @@ jobs:
           sleep 4
           duoctl state || true
           for shot in tabularium audire-open local-ai nexus note; do shoot "$shot" 1 outer; done
-          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet --break-system-packages pillow==13.0.0 || python3 -m pip install --quiet pillow==13.0.0
           python3 -c '
           import pathlib
           from PIL import Image, ImageStat
@@ -211,5 +211,5 @@ jobs:
           if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then echo "::warning::no App Store Connect key"; exit 0; fi
           slides=$(find duo -type d -name iphone-duo | head -1)
           [ -n "$slides" ] || { echo "::error::no Duo slides in the artifact"; exit 1; }
-          python3 -m pip install --quiet --break-system-packages pyjwt cryptography || python3 -m pip install --quiet pyjwt cryptography
+          python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1 || python3 -m pip install --quiet pyjwt==2.15.1 cryptography==51.0.1
           python3 apple/tools/appstore_sync.py "$(dirname "$slides")" --duo-only

@@ -70,7 +70,7 @@ func TestTabletRecordsTranscribesNamesAndFillsOutOnItsOwnReader(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, err := c.NewRecordingNote()
+	id, err := c.NewRecording("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestTabletFillsOutByItselfUnlessTapOnly(t *testing.T) {
 	}))
 	defer rd.Close()
 	c.SetAudireReader(true, rd.URL, "chat")
-	id, _ := c.NewRecordingNote()
+	id, _ := c.NewRecording("", "")
 	audio, err := c.AddRecordingFile(id, fakeOpus(t, 300))
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestTabletFillsOutOnTheAtriumsReader(t *testing.T) {
 	t.Cleanup(func() { atriumMore = nil })
 	_, c, _ := pairedTablet(t, nil)
 	c.SetAudireTapOnly(true)
-	id, err := c.NewRecordingNote()
+	id, err := c.NewRecording("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func (b boundFiller) AddSpoken(ctx context.Context, id, words string, place spea
 
 func TestTabletRenamesARecording(t *testing.T) {
 	c, notes := pathTablet(t, nil)
-	id, err := c.NewRecordingNote()
+	id, err := c.NewRecording("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,5 +227,40 @@ func TestTabletRenamesARecording(t *testing.T) {
 	}
 	if _, err := c.RenameNote(id, "a/b"); err == nil || !strings.Contains(err.Error(), "can't be used") {
 		t.Fatalf("a slash was taken: %v", err)
+	}
+}
+
+// A note saved a moment ago, or notes still arriving from the atrium, once held every one of these for two to eight
+// seconds: opening Audire, a recording or a note's cards, and starting a recording.
+func TestReadingAndRecordingWaitForNoFileBeingWritten(t *testing.T) {
+	c, notes := pathTablet(t, map[string]string{"A.md": "one"})
+	vault.Settle = time.Hour // every file counts as still being written
+	defer func() { vault.Settle = 0 }()
+	write(t, notes, "A.md", "two")
+	start := time.Now()
+	id, err := c.NewRecording("", "Audire/Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := c.v.Get(id); err != nil || !strings.HasPrefix(g.Note.Path, "Audire/Work/") {
+		t.Fatal(g.Note, err)
+	}
+	other, err := c.NewRecording("", "Elsewhere") // no folder of Audire's: it goes in Audire
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := c.v.Get(other); err != nil || !strings.HasPrefix(g.Note.Path, "Audire/") {
+		t.Fatal(g.Note, err)
+	}
+	for name, read := range map[string]func() (string, error){
+		"AudireJSON": c.AudireJSON, "PathsJSON": c.PathsJSON, "NoteIDsJSON": c.NoteIDsJSON,
+		"RecordingsJSON": func() (string, error) { return c.RecordingsJSON(id) }, "CardsJSON": func() (string, error) { return c.CardsJSON(id) },
+	} {
+		if _, err := read(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("they waited: %v", took)
 	}
 }

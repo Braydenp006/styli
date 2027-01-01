@@ -34,6 +34,7 @@ public protocol CoreAPI: AnyObject {
     func dismissSuggested(_ key: String?) throws
     func acceptSuggested(_ key: String?) throws -> String
     func nexus() throws -> String
+    func nexusKept() -> String
     func notHereJSON() throws -> String
     func download(_ id: String?, ret0_: UnsafeMutablePointer<ObjCBool>?) throws
     func searchAtrium(_ q: String?) throws -> String
@@ -49,6 +50,7 @@ public protocol CoreAPI: AnyObject {
 extension CoreAPI {
     public func convertsHere() -> Bool { false } // a fake core in the tests has no on-device AI
     public func relatedHere() -> Bool { false }
+    public func nexusKept() -> String { "" }
     public func nexusHereProgress() -> String { "{}" }
 
     /// How far the notes are being read on this device, as done and total, or nil while nothing is read.
@@ -152,11 +154,7 @@ extension CoreAPI {
     }
 
     /// SyncCore.notHere: the notes not on this tablet (none while unpaired).
-    public func notHere() throws -> [SyncCore.NotHere] {
-        try CoreJson.objects(try CoreJson.list(try notHereJSON())).map {
-            SyncCore.NotHere(id: try CoreJson.requireString($0, "id"), path: try CoreJson.requireString($0, "path"), kind: CoreJson.string($0["kind"]), downloading: CoreJson.bool($0["downloading"]))
-        }
-    }
+    public func notHere() throws -> [SyncCore.NotHere] { try SyncCore.parseNotHere(try notHereJSON()) }
 
     /// SyncCore.download: "Download to this device", kept here for good. False means it could not come now and comes at a later sync.
     public func download(_ id: String) throws -> Bool {
@@ -236,6 +234,12 @@ public enum SyncCore {
     public struct NotHere: Equatable, Hashable {
         public var id: String, path: String, kind: String, downloading: Bool
         public init(id: String, path: String, kind: String, downloading: Bool) { self.id = id; self.path = path; self.kind = kind; self.downloading = downloading }
+    }
+
+    public static func parseNotHere(_ json: String) throws -> [NotHere] {
+        try CoreJson.objects(try CoreJson.list(json)).map {
+            NotHere(id: try CoreJson.requireString($0, "id"), path: try CoreJson.requireString($0, "path"), kind: CoreJson.string($0["kind"]), downloading: CoreJson.bool($0["downloading"]))
+        }
     }
 
     /// A match from the atrium's search: [snippet] marks each matched word between \u{1} and \u{2}; [page] is 1-based for a notebook hit.

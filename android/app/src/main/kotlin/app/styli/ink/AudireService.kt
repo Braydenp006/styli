@@ -34,8 +34,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Where Audire stands on this device, for the screens: the recording in progress, and the recordings being saved and transcribed. */
 object AudireLive {
-    /** The note being recorded into, or null. */
+    /** The note being recorded into: null when not recording, "" while its note is still being made. */
     var note by mutableStateOf<String?>(null)
+    /** Whether that note was made for the recording: only then does Discard take the note away too. */
+    var madeNote by mutableStateOf(false)
+    /** Makes the note of the recording in hand. */
+    @Volatile var making: Thread? = null
     /** True from the moment Record is tapped until the service is really recording: the pill shows a skeleton meanwhile. */
     var starting by mutableStateOf(false)
     var elapsedMs by mutableLongStateOf(0L)
@@ -64,7 +68,8 @@ object AudireLive {
 /**
  * Records with the screen off, then saves and transcribes, as a foreground service: of the microphone type while
  * recording (Android 14 asks for the type), and of the data sync type while saving and transcribing. A recording goes to
- * raw audio in the app's own storage first (filesDir/audire/<time>/), one folder per recording; the folder is removed
+ * raw audio in the app's own storage first (filesDir/audire/<time>/), one folder per recording. The microphone waits for
+ * nothing else: the note is made while it already records. The folder is removed
  * only once the Opus file is in the note and the transcript is saved, so a recording cut off by a crash or a kill is
  * finished the next time the app opens ([leftovers]), never lost.
  */
@@ -87,7 +92,7 @@ class AudireService : Service() {
         // Started with startForegroundService (record, save, transcribe): Android wants startForeground at once, whatever follows.
         if (intent?.action in FOREGROUND_ACTIONS && capture == null) foreground(recording = false)
         when (intent?.action) {
-            START -> intent.getStringExtra(NOTE)?.let { startRecording(it, intent.getBooleanExtra(AUTO_CREATED, true)) }
+            START -> startRecording(Session("", intent.getStringExtra(FOLDER).orEmpty(), intent.getStringExtra(KIND).orEmpty()), intent.getStringExtra(FIND))
             ATTACH -> intent.getStringExtra(NOTE)?.let { attachRecording(it) }
             PAUSE -> { pausedFlag.set(true); AudireLive.paused = true; notifyNow() }
             RESUME -> { pausedFlag.set(false); AudireLive.paused = false; notifyNow() }
@@ -122,7 +127,7 @@ class AudireService : Service() {
     // ---- Recording ----
 
     @SuppressLint("MissingPermission") // checked just before
-    private fun startRecording(note: String, autoCreated: Boolean) {
+    private fun startRecording(session: Session, find: String?) {
         if (capture != null) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             AudireLive.problem = "Styli needs the microphone to record. Allow it in the system's settings for Styli."
@@ -133,18 +138,18 @@ class AudireService : Service() {
         // The notification at once, on the main thread: opening the microphone can take a while, and the person is waiting on
         // a recording bar that must not hold up the screen. All the rest of the start happens on audire-start.
         foreground(recording = true)
-        Thread({ startCapture(note, autoCreated) }, "audire-start").apply { isDaemon = true }.start()
+        Thread({ startCapture(session, find) }, "audire-start").apply { isDaemon = true }.start()
     }
 
     /**
      * Makes the recording's folder, opens the microphone and starts reading it. Runs on audire-start: mkdirs, the write and
      * the AudioRecord constructor are slow on some devices.
      */
-    private fun startCapture(note: String, autoCreated: Boolean) {
+    private fun startCapture(session: Session, find: String?) {
         val dir = File(root(this), System.currentTimeMillis().toString()).apply { mkdirs() }
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
-            File(dir, SESSION).writeText(note)
+            session.write(dir) // no note yet: a recording cut off now still gets one, from [finish]
             AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
         } catch (e: Exception) { null }
         if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
@@ -174,12 +179,34 @@ class AudireService : Service() {
             unheard.set(0)
             AudireLive.starting = false
             GettingStarted.complete(this, StartBranch.RECORD)
-            AudireLive.note = note; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f; AudireLive.liveText = ""
-            autoCreatedNote = if (autoCreated) note else null
+            AudireLive.note = ""; AudireLive.elapsedMs = 0; AudireLive.paused = false; AudireLive.level = 0f; AudireLive.liveText = ""
+            AudireLive.madeNote = find == null
+            autoCreatedNote = null
             currentDir = dir
+            AudireLive.making = Thread({ makeNote(dir, find) }, "audire-note").also { it.start() }
             tail.clear()
             capture = Thread({ captureLoop(rec, dir) }, "audire-capture").also { it.start() }
             live = Thread(::liveLoop, "audire-live").also { it.priority = Thread.MIN_PRIORITY; it.start() }
+        }
+    }
+
+    /**
+     * Finds the note at [find] (a path in the notes folder), or makes one, for the recording in [dir], which already runs. If
+     * it can't be done now, [finish] makes one.
+     */
+    private fun makeNote(dir: File, find: String?) {
+        val sync = SyncCore.current ?: return
+        val session = Session.read(dir) ?: return
+        val found = find?.let { runCatching { sync.noteId(it) }.getOrDefault("") }.orEmpty()
+        val made = found.isEmpty()
+        val id = found.ifEmpty { runCatching { sync.newRecording(session.kind, session.folder) }.getOrDefault("") }.ifEmpty { return }
+        val ours = Session.give(dir, id)
+        AudireLive.onMain {
+            if (find != null && made && dir == currentDir) AudireLive.problem = "That note isn't ready to record into yet, so this recording gets a note of its own."
+            when {
+                ours -> if (dir == currentDir) { AudireLive.note = id; AudireLive.madeNote = made; autoCreatedNote = if (made) id else null }
+                made -> queue { SyncCore.current?.deleteRecordingNote(id) } // attached to another note, or thrown away, meanwhile
+            }
         }
     }
 
@@ -250,20 +277,29 @@ class AudireService : Service() {
 
     private fun stopRecording() {
         // Stopped before it began: the start on its way lets go of the microphone, and the skeleton goes too.
+        val making = AudireLive.making
         val (note, dir) = halt() ?: run { startingCapture.set(false); AudireLive.starting = false; return }
         if (note != null && dir != null) {
-            AudireLive.finishing.add(0, note)
-            queue { try { finish(dir) } finally { AudireLive.onMain { AudireLive.finishing.remove(note) } } }
+            val row = note.ifEmpty { dir.path } // its skeleton row, until the note is known
+            AudireLive.finishing.add(0, row)
+            queue {
+                making?.join()
+                val id = Session.read(dir)?.note.orEmpty().ifEmpty { row }
+                if (id != row) AudireLive.onMain { AudireLive.finishing.remove(row); AudireLive.finishing.add(0, id) }
+                try { finish(dir) } finally { AudireLive.onMain { AudireLive.finishing.remove(id) } }
+            }
         } else stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     /**
      * Stops recording and throws it away, once the person has said so: the sound, never put in the note, is deleted, and the
-     * note made for it at the start goes to the trash everywhere (as Delete everywhere), where it can be brought back.
+     * note made for it at the start goes to the trash everywhere (as Delete everywhere), where it can be brought back. One
+     * still being made goes too, once it is ([makeNote]). A note that was there before the recording stays.
      */
     private fun discardRecording() {
-        val (note, dir) = halt() ?: run { startingCapture.set(false); AudireLive.starting = false; return } // thrown away before it began
-        dir?.deleteRecursively() // only this recording's own folder; [leftovers] would otherwise save it
+        val note = autoCreatedNote
+        val (_, dir) = halt() ?: run { startingCapture.set(false); AudireLive.starting = false; return } // thrown away before it began
+        dir?.let(Session::drop) // only this recording's own folder; [leftovers] would otherwise save it
         if (note != null) queue { SyncCore.current?.deleteRecordingNote(note) } else stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
@@ -275,7 +311,7 @@ class AudireService : Service() {
         capture = null
         live?.interrupt(); live = null // it lets go of its model once the transcription in hand ends
         val note = AudireLive.note
-        AudireLive.note = null; AudireLive.level = 0f; AudireLive.paused = false; AudireLive.liveText = ""; AudireLive.expanded = false
+        AudireLive.note = null; AudireLive.making = null; AudireLive.level = 0f; AudireLive.paused = false; AudireLive.liveText = ""; AudireLive.expanded = false
         autoCreatedNote = null // Stop and Discard both come through here: nothing is left to attach afterwards
         val dir = currentDir
         currentDir = null
@@ -290,17 +326,11 @@ class AudireService : Service() {
         val dir = currentDir ?: return
         val previous = AudireLive.note ?: return
         if (noteId.isBlank() || noteId == previous) return
-        val tmp = File(dir, "$SESSION.tmp")
-        try { tmp.writeText(noteId) } catch (e: Exception) {
+        if (runCatching { Session(noteId).write(dir) }.isFailure) {
             AudireLive.problem = "The recording could not be attached to that note."
             return
         }
-        if (!tmp.renameTo(File(dir, SESSION))) {
-            tmp.delete()
-            AudireLive.problem = "The recording could not be attached to that note."
-            return
-        }
-        AudireLive.note = noteId
+        AudireLive.note = noteId; AudireLive.madeNote = false
         if (autoCreatedNote == previous) {
             autoCreatedNote = null
             queue { SyncCore.current?.deleteRecordingNote(previous) }
@@ -327,7 +357,8 @@ class AudireService : Service() {
     /** Saves the recording in [dir] into its note and transcribes it, then removes [dir]. Runs on [worker]. */
     private fun finish(dir: File) {
         val sync = SyncCore.current ?: return // the app isn't open: the folder waits for the next start
-        var note = File(dir, SESSION).takeIf { it.isFile }?.readText()?.trim() ?: return
+        val session = Session.read(dir) ?: return
+        var note = session.note
         val raw = File(dir, RAW)
         if (!raw.isFile || raw.length() < Audire.MIN_RAW_BYTES) { dir.deleteRecursively(); return } // nothing was said
         val added = File(dir, ADDED)
@@ -337,6 +368,10 @@ class AudireService : Service() {
             note = lines.getOrNull(0) ?: note
             audio = lines.getOrNull(1) ?: return
         } else {
+            if (note.isEmpty()) { // its note couldn't be made while it was recorded
+                note = sync.newRecording(session.kind, session.folder)
+                session.copy(note = note).write(dir)
+            }
             working(note, "Saving")
             val opus = File(dir, OPUS)
             AudireAudio.encode(raw, opus)
@@ -344,7 +379,7 @@ class AudireService : Service() {
                 sync.addRecording(note, opus)
             } catch (e: Exception) {
                 // The note was deleted or became a notebook meanwhile: a new note in the Audire folder, so the recording is kept.
-                note = sync.newRecordingNote()
+                note = sync.newRecording(session.kind, session.folder)
                 sync.addRecording(note, opus)
             }
             added.writeText("$note\n$audio\n")
@@ -372,8 +407,7 @@ class AudireService : Service() {
         val raw = File(dir, RAW)
         try {
             WatchReceiverService.decodeToRaw(file, raw)
-            val note = sync.newRecordingNote()
-            File(dir, SESSION).writeText(note)
+            Session(sync.newRecording()).write(dir)
             file.delete()
             finish(dir)
         } catch (e: Exception) {
@@ -400,12 +434,11 @@ class AudireService : Service() {
             throw java.io.IOException("“${file.name}” couldn't be imported: ${e.message}", e)
         }
         try {
-            val note = sync.newRecordingNote()
+            val note = sync.newRecording(folder = folder.orEmpty())
             // Named before its sound goes in, which takes the note's name; a name that can't be used keeps the date.
             val name = file.nameWithoutExtension
             (1..19).firstOrNull { n -> runCatching { sync.renameNote(note, if (n == 1) name else "$name $n") }.isSuccess }
-            if (folder != null) runCatching { sync.moveNote(note, folder) }
-            File(dir, SESSION).writeText(note)
+            Session(note).write(dir)
         } catch (e: Exception) {
             dir.deleteRecursively() // the copy stays, and is tried again at the next start
             throw e
@@ -462,9 +495,9 @@ class AudireService : Service() {
         private const val START = "app.styli.audire.START"; private const val PAUSE = "app.styli.audire.PAUSE"; private const val RESUME = "app.styli.audire.RESUME"
         private const val STOP = "app.styli.audire.STOP"; private const val DISCARD = "app.styli.audire.DISCARD"; private const val FINISH = "app.styli.audire.FINISH"; private const val AGAIN = "app.styli.audire.AGAIN"
         private const val ATTACH = "app.styli.audire.ATTACH"; private const val INGEST_WATCH = "app.styli.audire.INGEST_WATCH"; private const val IMPORT = "app.styli.audire.IMPORT"
-        private const val NOTE = "note"; private const val AUTO_CREATED = "auto_created"; private const val AUDIO = "audio"; private const val DIR = "dir"; private const val WATCH_FILE = "watch_file"; private const val FOLDER = "folder"
+        private const val NOTE = "note"; private const val FIND = "find"; private const val KIND = "kind"; private const val AUDIO = "audio"; private const val DIR = "dir"; private const val WATCH_FILE = "watch_file"; private const val FOLDER = "folder"
         private const val COPYING = ".copying"
-        private const val SESSION = "note.txt"; private const val RAW = "mic.raw"; private const val OPUS = "audio.opus"; private const val ADDED = "added.txt"
+        internal const val SESSION = "note.txt"; private const val RAW = "mic.raw"; private const val OPUS = "audio.opus"; private const val ADDED = "added.txt"
         private const val CHANNEL = "audire"; private const val NOTIFICATION = 3141
 
         private fun root(c: Context) = File(c.filesDir, "audire").apply { mkdirs() }
@@ -476,10 +509,10 @@ class AudireService : Service() {
         }
 
         /**
-         * Starts recording into note [note], which was made for the recording when [autoCreated] (it then goes to the trash
-         * if the recording is attached elsewhere). The app must be in front, with the microphone allowed.
+         * Starts recording into the note at [find] (its path in the notes folder), or a new one in [folder] ("Audire/Work"; ""
+         * is Audire) to be written up as [kind]. The app must be in front, with the microphone allowed.
          */
-        fun start(c: Context, note: String, autoCreated: Boolean = true) = send(c, Intent(START).putExtra(NOTE, note).putExtra(AUTO_CREATED, autoCreated))
+        fun start(c: Context, find: String? = null, kind: String = "", folder: String = "") = send(c, Intent(START).putExtra(FIND, find).putExtra(KIND, kind).putExtra(FOLDER, folder))
         /** Points the recording in progress at another note, without stopping it. */
         fun attach(c: Context, note: String) = send(c, Intent(ATTACH).putExtra(NOTE, note))
         fun pause(c: Context, paused: Boolean) = send(c, Intent(if (paused) PAUSE else RESUME))
@@ -527,5 +560,33 @@ class AudireService : Service() {
                 send(c, Intent(FINISH).putExtra(DIR, d.path))
             }
         }
+    }
+}
+
+/**
+ * What is written beside a recording (note.txt): the note it goes in, "" until that is found or made, and for a new one the
+ * folder it goes in and what to write it up as. The service, its worker and the thread that makes the note all touch it.
+ */
+internal data class Session(val note: String, val folder: String = "", val kind: String = "") {
+    fun write(dir: File) = synchronized(Session) {
+        val tmp = File(dir, "${AudireService.SESSION}.tmp")
+        tmp.writeText("$note\n$folder\n$kind")
+        if (!tmp.renameTo(File(dir, AudireService.SESSION))) { tmp.delete(); throw java.io.IOException("the recording's note could not be written down") }
+    }
+
+    companion object {
+        fun read(dir: File): Session? = synchronized(this) {
+            val l = File(dir, AudireService.SESSION).takeIf { it.isFile }?.readText()?.split('\n')?.map { it.trim() } ?: return null
+            Session(l[0], l.getOrElse(1) { "" }, l.getOrElse(2) { "" })
+        }
+
+        /** Gives the recording in [dir] the note [id], unless it has one or was thrown away meanwhile: then false. */
+        fun give(dir: File, id: String): Boolean = synchronized(this) {
+            val s = read(dir)?.takeIf { it.note.isEmpty() } ?: return false
+            runCatching { s.copy(note = id).write(dir) }.isSuccess
+        }
+
+        /** Throws the recording in [dir] away. */
+        fun drop(dir: File) { synchronized(this) { dir.deleteRecursively() } }
     }
 }

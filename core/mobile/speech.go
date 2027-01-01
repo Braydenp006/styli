@@ -99,7 +99,7 @@ func readCues(cuesJSON, speaker string) ([]audire.Cue, error) {
 // RecordingFile is the full path of recording audio of note id on this device, to play or transcribe again. A recording
 // that is only on the atrium so far is refused.
 func (c *Core) RecordingFile(id, audio string) (string, error) {
-	if err := c.settle(); err != nil {
+	if err := c.look(); err != nil {
 		return "", err
 	}
 	g, err := c.v.Get(id)

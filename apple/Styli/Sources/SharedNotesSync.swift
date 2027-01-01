@@ -18,17 +18,24 @@ enum SharedNotesSync {
 
     /// Copies the newest notes under `root` into the app group and writes the index the extension reads. Runs off the
     /// main thread, so a library of many notes does not hold up the screen; nothing happens without a library or a group.
+    /// iOS is asked to keep the app awake until it is done, as leaving the app for Messages is one of the times it runs.
+    @MainActor
     static func refresh(root: URL?, lib: Library?) {
         // CI's iMessage pictures keep the sample shelf writeSample() put there, rather than the empty test library.
         guard !UserDefaults.standard.bool(forKey: "styliMessagesSample") else { return }
         guard let root, let group = AppGroup.containerURL else { return }
         let shelved = lib.map { folders(of: $0) } ?? []
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+        let id = task
         Task.detached(priority: .utility) {
             let notes = notes(under: root)
             mirror(notes, from: root, into: group)
             mirrorThumbs(notes, from: root, into: group)
+            prune(notes, in: group)
             let index = SharedNotesIndex(updatedAt: Date(), notes: notes, folders: shelved)
             try? AppGroupStore.save(index, filename: AppGroupStore.notesIndexFile, in: group)
+            await MainActor.run { UIApplication.shared.endBackgroundTask(id) }
         }
     }
 
@@ -205,6 +212,24 @@ enum SharedNotesSync {
                 try fm.copyItem(at: source, to: target)
             } catch {
                 continue
+            }
+        }
+    }
+
+    /// Removes the copies, PDFs and covers of notes that are no longer in the index: a note deleted from the library, or
+    /// moved, must not stay readable in the app group. Only the group's own copies are touched, never the library.
+    private static func prune(_ notes: [SharedNoteEntry], in group: URL) {
+        let fm = FileManager.default
+        for (folder, suffix) in [("shared-files", ""), ("shared-pdfs", ".pdf"), ("shared-thumbs", ".png")] {
+            let dir = group.appendingPathComponent(folder, isDirectory: true)
+            let kept = Set(notes.map { $0.relPath + suffix })
+            guard let walk = fm.enumerator(at: dir, includingPropertiesForKeys: nil) else { continue }
+            for case let url as URL in walk {
+                let rel = relative(url, from: dir)
+                if rel.isEmpty { continue }
+                if kept.contains(where: { $0.hasPrefix(rel + "/") }) { continue } // a folder on the way to a kept note
+                if url.hasDirectoryPath { walk.skipDescendants() } // an ink note's folder is kept, or removed, whole
+                if !kept.contains(rel) { try? fm.removeItem(at: url) }
             }
         }
     }

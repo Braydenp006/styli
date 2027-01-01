@@ -14,7 +14,7 @@ import (
 // CardsJSON gives the note id's cards: {"cards":[{"id","kind","text","items":[{"done","text"}]}],"version","readonly",
 // "open"}, open being the to-do items not ticked. It must not be called on the UI thread.
 func (c *Core) CardsJSON(id string) (string, error) {
-	if err := c.settle(); err != nil {
+	if err := c.look(); err != nil {
 		return "", err
 	}
 	l, err := notecards.Load(c.v, id)

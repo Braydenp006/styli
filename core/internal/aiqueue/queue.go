@@ -656,7 +656,12 @@ type reading struct {
 	row, col        int32
 }
 
-func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (reading, error) {
+func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (rd reading, err error) {
+	defer func() { // a page that breaks the drawing fails by itself; the atrium stays up
+		if x := recover(); x != nil {
+			rd, err = reading{}, fmt.Errorf("the page could not be read: %v", x)
+		}
+	}()
 	g, err := q.v.Get(j.noteID)
 	if err != nil {
 		return reading{}, err
@@ -679,7 +684,7 @@ func (q *Queue) convert(ctx context.Context, cfg settings.Reader, j job) (readin
 		return reading{}, err
 	}
 	_, _, w, h := inkdraw.Frame(pg)
-	rd := reading{wide: w > h, row: pg.Set.GetRow(), col: pg.Set.GetCol()}
+	rd = reading{wide: w > h, row: pg.Set.GetRow(), col: pg.Set.GetCol()}
 	profile := q.EffectiveProfile(j.noteID, isPDF(g))
 	plan := pdfReading{Read: len(pg.Layers) > 0 || len(pg.Highlights) > 0}
 	switch {

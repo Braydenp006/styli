@@ -148,9 +148,11 @@ fun RecordingFullView(bar: Rect) {
                     Button({ discarding = true }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White)) { Text("Discard") }
                     Spacer(Modifier.weight(1f))
                     OutlinedButton({
-                        val noteId = AudireLive.note ?: return@OutlinedButton
+                        if (AudireLive.note == null) return@OutlinedButton
                         val stamp = Audire.clock(AudireLive.elapsedMs)
                         Thread {
+                            AudireLive.making?.join() // a moment, while the note is still being made
+                            val noteId = AudireLive.note?.ifEmpty { null } ?: return@Thread
                             runCatching { CoreCards(noteId).put(NoteCard("", NoteCards.STICKY, "Marked moment: $stamp"), -1) }
                         }.start()
                         android.widget.Toast.makeText(context, "Marked $stamp", android.widget.Toast.LENGTH_SHORT).show()
@@ -165,7 +167,8 @@ fun RecordingFullView(bar: Rect) {
     if (discarding) AlertDialog(
         onDismissRequest = { discarding = false },
         title = { Text("Discard this recording?") },
-        text = { Text("The sound is deleted. Its note goes to the trash on this device and, when it syncs, everywhere. You can bring the note back from the trash, but not the sound.") },
+        text = { Text(if (AudireLive.madeNote) "The sound is deleted. Its note goes to the trash on this device and, when it syncs, everywhere. You can bring the note back from the trash, but not the sound."
+            else "The sound is deleted and can't be brought back. The note stays as it is.") },
         confirmButton = {
             Button({ discarding = false; AudireService.discard(context) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = sty.danger, contentColor = Color.White)) { Text("Discard") }
         },

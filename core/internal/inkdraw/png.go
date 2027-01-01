@@ -108,8 +108,16 @@ func (p *PNG) Clip(x, y, w, h float64) {
 	p.cur.clip = p.cur.clip.Intersect(image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1)), int(math.Ceil(y1))))
 }
 
-// fx keeps far-away points far away: past 2^25 px they would wrap around to the other side of the page.
-func fx(v float64) fixed.Int26_6 { return fixed.Int26_6(math.Round(min(max(v, -3e7), 3e7) * 64)) }
+// maxPixel is as far off the picture as anything is drawn. The rasterizer walks every row a line crosses, so a line
+// billions of pixels long would keep the atrium busy for hours; past 2^25 px it would wrap around to the other side.
+const maxPixel = 1 << 16
+
+func fx(v float64) fixed.Int26_6 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return fixed.Int26_6(math.Round(min(max(v, -maxPixel), maxPixel) * 64))
+}
 
 func (p *PNG) pt(x, y float64) fixed.Point26_6 {
 	px, py := p.cur.m.apply(x, y)

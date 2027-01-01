@@ -18,12 +18,13 @@ struct AudireView: View {
     @ObservedObject private var rec = AudireRecorder.shared
     @Environment(\.horizontalSizeClass) private var width
     @State private var list: [AudireListed]?
+    @State private var shownJson = "" // what the list was read from
     @State private var tapOnly = false
     @State private var kinds: [SpeakKind] = [] // what a recording can be written as, the person's own first
     @State private var choosing = false // the Write it as sheet shows
     @State private var tapped: String? // the kind tapped in it, until it has closed
     @State private var chosen = "" // the kind the notice's Record goes on with
-    @State private var noticeSeen = true
+    @State private var noticeSeen = AudireRecorder.noticeSeen
     @State private var notice = false
     @State private var error: String?
     @State private var showing: String? // the note whose recordings show
@@ -86,6 +87,10 @@ struct AudireView: View {
         }
         .onAppear {
             rec.makingForShots()
+            // As it was last time, until the core has answered ([read]).
+            if list == nil, tour == nil, let kept = LastShown.audire.read(folder.url), let (l, _) = try? Audire.parseList(kept) {
+                list = l; folders = (try? Audire.parseFolders(kept, l)) ?? []; shownJson = kept
+            }
             if UserDefaults.standard.bool(forKey: "styliWriteAs") { choosing = true } // CI's screenshot of the sheet
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.sounds, allowsMultipleSelection: true) { result in
@@ -98,7 +103,12 @@ struct AudireView: View {
             while !Task.isCancelled { await read(); try? await Task.sleep(for: .seconds(4)) }
         }
         .alert("Let people know you're recording", isPresented: $notice) {
-            Button("Record") { rec.showStarting(); Task { _ = try? await core.call { try $0.audireNoticeSeen() }; noticeSeen = true; await begin(chosen) } }
+            Button("Record") {
+                rec.showStarting()
+                noticeSeen = true; AudireRecorder.noticeSeen = true
+                Task { _ = try? await core.callSlow { try $0.audireNoticeSeen() } }
+                Task { await begin(chosen) }
+            }
             Button("Copy a line for the chat") { UIPasteboard.general.string = Audire.chatLine; model.notice = "Copied: \(Audire.chatLine)" }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -147,7 +157,7 @@ struct AudireView: View {
     /// Record, from the mic, the empty page or a kind picked: a kind of the person's own is their own words and needs no
     /// notice; the others ask once, then record.
     private func record(_ kind: String = "") {
-        guard rec.note == nil, !rec.starting, core.api != nil else { return }
+        guard rec.note == nil, !rec.starting else { return }
         if !kind.isEmpty, kind != "Meeting" {
             rec.showStarting()
             Task { await rec.start(core, into: inFolder, speak: Spoken(template: kind)) }
@@ -229,8 +239,6 @@ struct AudireView: View {
                 .accessibilityAction { record() }
                 .accessibilityAction(named: "Write it as") { if tour == nil { choosing = true } }
                 .tourTarget("audire.record")
-                .disabled(core.api == nil && tour == nil)
-                .opacity(core.api == nil && tour == nil ? 0.5 : 1)
                 .padding(.trailing, width == .compact ? cornerMargin(statusColumn) : StySize.space6)
                 .padding(.bottom, cornerMargin(statusColumn))
         }
@@ -386,19 +394,20 @@ struct AudireView: View {
     private func read() async {
         // CI's screenshot of one note's recordings (-styliAudireOpen YES): a made-up note, as AudireNoteView.sampleNote makes.
         if UserDefaults.standard.bool(forKey: "styliAudireOpen"), showing == nil { showing = "__sample__" }
-        if core.api != nil { kinds = Audire.kinds((try? await core.call { $0.speakTemplatesJSON() }) ?? "") }
         if let tour, let got = try? Audire.parseList(tour.audire) {
             list = got.0; tapOnly = got.1.tapOnly; folders = []; inFolder = nil; error = nil; noticeSeen = true
             return
         }
         guard core.api != nil else { return }
         do {
-            let json = try await core.call { try $0.audireJSON() }
+            let json = try await core.callSlow { try $0.audireJSON() }
             let (l, s) = try Audire.parseList(json)
+            if json != shownJson { shownJson = json; LastShown.audire.keep(json, folder.url) }
             if l != list { withAnimation(styMotion(.easeOut(duration: 0.3))) { list = l } } // a new recording slides in, a finished one settles
             tapOnly = s.tapOnly; error = nil
             folders = (try? Audire.parseFolders(json, l)) ?? []
-            noticeSeen = Audire.noticeSeen((try? await core.call { try $0.speechJSON() }) ?? "")
+            if !noticeSeen { noticeSeen = Audire.noticeSeen((try? await core.callSlow { try $0.speechJSON() }) ?? ""); AudireRecorder.noticeSeen = noticeSeen }
+            kinds = Audire.kinds((try? await core.callSlow { $0.speakTemplatesJSON() }) ?? "")
         } catch { self.error = whyText(error, "The recordings couldn't be read") }
     }
 
@@ -820,10 +829,10 @@ private struct AudireNoteView: View {
         }
         .onGeometryChange(for: Bool.self) { $0.size.width >= 600 && $0.size.width > $0.size.height * 1.15 } action: { wide = $0 }
         .preference(key: BottomDockKey.self, value: wide ? nil : dockControls)
-        .task(id: "\(id)-\(rec.changes)") {
+        .task(id: "\(id)-\(rec.changes)-\(core.api != nil)") {
             if id == Self.sampleId { note = try? Audire.parseNote(Self.sampleNote); error = nil; return } // nothing to ask the core
-            while !Task.isCancelled {
-                do { note = try Audire.parseNote(try await core.call { try $0.recordingsJSON(id) }); error = nil } catch { self.error = whyText(error, "This recording couldn't be read") }
+            while !Task.isCancelled, core.api != nil {
+                do { note = try Audire.parseNote(try await core.callSlow { try $0.recordingsJSON(id) }); error = nil } catch { self.error = whyText(error, "This recording couldn't be read") }
                 try? await Task.sleep(for: .seconds(4))
             }
         }
@@ -1137,7 +1146,7 @@ final class AudirePlayer: ObservableObject {
     func load(_ core: CoreBridge, _ id: String, audio: String) async {
         release()
         do {
-            let src = try await core.call { try $0.recordingFile(id, audio: audio) }
+            let src = try await core.callSlow { try $0.recordingFile(id, audio: audio) }
             let wav = FileManager.default.temporaryDirectory.appendingPathComponent("audire-play-\(UUID().uuidString).wav")
             try await offMain {
                 let raw = wav.appendingPathExtension("raw")

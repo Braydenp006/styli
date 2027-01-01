@@ -14,6 +14,7 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 
 	"styli/core/internal/ink/inkpb"
 )
@@ -93,6 +94,16 @@ func zipFile(z *zip.Reader, name string) []byte {
 	return nil
 }
 
+// pageDims is the size of each page of a PDF. pdfcpu panics on some damaged files, which must not close the app.
+func pageDims(b []byte) (dims []types.Dim, err error) {
+	defer func() {
+		if x := recover(); x != nil {
+			dims, err = nil, fmt.Errorf("malformed PDF: %v", x)
+		}
+	}()
+	return api.PageDims(context.Background(), bytes.NewReader(b), model.NewDefaultConfiguration())
+}
+
 type nbPage struct {
 	exportW, exportH float64 // the page's size, in points
 	scale            float64 // canvas to export points
@@ -149,7 +160,7 @@ func readNotabilityNote(z *zip.Reader, dir string) (*Notebook, error) {
 		if b == nil {
 			return 0, nil, false
 		}
-		dims, err := api.PageDims(context.Background(), bytes.NewReader(b), model.NewDefaultConfiguration())
+		dims, err := pageDims(b)
 		if err != nil || len(dims) == 0 {
 			return 0, nil, false
 		}

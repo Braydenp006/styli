@@ -131,6 +131,20 @@ func (e *Engine) NexusHere(ctx context.Context) ([]byte, error) {
 	return nil, err
 }
 
+// NexusKept is the map kept on this device, as NexusHere gives it with the atrium away, or nil when none is kept. It only
+// reads, and never asks the atrium: a screen shows it at once while NexusHere asks.
+func (e *Engine) NexusKept() []byte {
+	saved, ok := e.savedNexus()
+	if !ok {
+		return nil
+	}
+	b, err := e.offlineNexus(saved)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
 // emptyNexus is the map shown when the atrium can't be reached and nothing is kept here yet.
 func (e *Engine) emptyNexus() ([]byte, error) {
 	out := nexusWire{Nodes: []nexusNode{}, Edges: []nexusEdge{}, Topics: []nexusTopic{}, Away: true}

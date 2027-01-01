@@ -245,9 +245,17 @@ func TestNexusIsKeptForWhenTheAtriumIsAway(t *testing.T) {
 		}
 	}
 
+	// The kept map can be had without asking the atrium, and only when one is kept.
+	if string(e.NexusKept()) != string(must(e.NexusHere(ctx))) {
+		t.Fatal("the kept map is not the one shown with the atrium away")
+	}
+
 	// A map kept for another atrium is never shown.
 	other := New(w.d1.v, nil, syncsrv.ClientTLS(w.d1.k, key.ID), addr, t.Logf)
 	other.NexusFile, other.NexusAtrium = file, "another-atrium"
+	if b := other.NexusKept(); b != nil {
+		t.Fatalf("another atrium's map: %s", b)
+	}
 	got, err = other.NexusHere(ctx)
 	emptyAway("a map from another atrium", got, err)
 	// A broken file is not shown either.

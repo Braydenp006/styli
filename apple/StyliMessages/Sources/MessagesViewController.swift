@@ -548,7 +548,7 @@ struct MessagesPickerView: View {
     private func exportAndSend(_ note: SharedNoteEntry) {
         pendingInk = nil
         guard let pdf = sharedPDF(note) else { return }
-        if FileManager.default.fileExists(atPath: pdf.path) {
+        if isCurrent(pdf, of: note) { // an older PDF could still hold what was erased from the note since
             onSend(pdf, "\(note.title).pdf")
             return
         }
@@ -571,6 +571,16 @@ struct MessagesPickerView: View {
                 openExport(note)
             }
         }
+    }
+
+    /// Whether the PDF was made after the note last changed: after the index's date for it, and after every page in its copy.
+    private func isCurrent(_ pdf: URL, of note: SharedNoteEntry) -> Bool {
+        let fm = FileManager.default
+        func modified(_ path: String) -> Date? { (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
+        guard let made = modified(pdf.path), made >= Date(timeIntervalSince1970: Double(note.updatedMs) / 1000) else { return false }
+        guard let ink = sharedFile(note) else { return true }
+        let pages = ((try? fm.contentsOfDirectory(atPath: ink.path)) ?? []).map { ink.appendingPathComponent($0).path }
+        return ([ink.path] + pages).allSatisfy { (modified($0) ?? .distantPast) <= made }
     }
 
     private func openExport(_ note: SharedNoteEntry) {

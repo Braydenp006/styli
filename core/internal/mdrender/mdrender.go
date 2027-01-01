@@ -60,6 +60,11 @@ func Render(src []byte) ([]byte, error) {
 	done := make(chan result, 1)
 	go func() {
 		defer func() { <-slots }()
+		defer func() {
+			if recover() != nil { // the note is shown as plain text, not the whole atrium taken down
+				done <- result{html: plain(src)}
+			}
+		}()
 		var out bytes.Buffer
 		err := md.Convert(src, &out)
 		done <- result{out.Bytes(), err}

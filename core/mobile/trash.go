@@ -24,9 +24,9 @@ func (c *Core) IDForPath(rel string) (string, error) {
 }
 
 // NoteIDsJSON is IDForPath for every note at once: {"path":"id"}, each note's path and each notebook's folder. Screens
-// that need the ID of many files ask this once: IDForPath settles the whole folder on every call.
+// that need the ID of many files ask this once: IDForPath settles the whole folder on every call. This one only looks.
 func (c *Core) NoteIDsJSON() (string, error) {
-	if err := c.settle(); err != nil {
+	if err := c.look(); err != nil {
 		return "", err
 	}
 	gs, err := c.v.List()
@@ -83,6 +83,13 @@ func (c *Core) settle() error {
 		time.Sleep(vault.Settle + 50*time.Millisecond)
 	}
 	return errBusy
+}
+
+// look scans once, for calls that only read: a file still too fresh to read shows at the next look. Waiting for it, as
+// settle does before a change, held a page up for two seconds after any save, and for as long as notes kept arriving.
+func (c *Core) look() error {
+	_, _, err := c.v.Rescan()
+	return err
 }
 
 // ClearHere removes the note from this device only, and only if the atrium confirms, now, that it holds exactly this

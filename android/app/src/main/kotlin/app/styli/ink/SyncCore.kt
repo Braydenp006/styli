@@ -259,6 +259,8 @@ class SyncCore(private val context: Context, private val root: File, private val
     }.getOrNull()
     /** The atrium's Nexus map as its JSON (see core/mobile/convert.go Nexus). Read only; not on the UI thread. */
     fun nexus(): String = asked { theCore().nexus() }
+    /** The map kept on this device, or "" when none is: read at once, never asking the atrium. Off the main thread. */
+    fun nexusKept(): String = theCore().nexusKept()
     /** The atrium's side of pairing a new device from this one (PairOther.kt): step "" for how it stands, or "open", "approve" or "cancel". Not on the UI thread. */
     fun pairOther(step: String): OtherPairing = asked { OtherPairing.parse(theCore().pairOther(step)) }
     // ---- The AI's switches on a notebook, and "not related" (see core/mobile/convert.go). Not on the UI thread. ----
@@ -293,11 +295,25 @@ class SyncCore(private val context: Context, private val root: File, private val
         return asked { val o = JSONObject(c.noteIDsJSON()); o.keys().asSequence().associateWith { o.getString(it) } }
     }
 
-    fun notHere(): List<NotHere> {
-        val c = core ?: return emptyList()
-        return asked {
-            val a = org.json.JSONArray(c.notHereJSON())
-            (0 until a.length()).map { i -> a.getJSONObject(i).let { NotHere(it.getString("id"), it.getString("path"), it.optString("kind"), it.optBoolean("downloading")) } }
+    fun notHere(): List<NotHere> = notHereJson()?.let(::parseNotHere).orEmpty()
+    /** The same as the core gives it; null while it is still opening. */
+    fun notHereJson(): String? = core?.let { asked { it.notHereJSON() } }
+    fun parseNotHere(json: String): List<NotHere> {
+        val a = org.json.JSONArray(json)
+        return (0 until a.length()).map { i -> a.getJSONObject(i).let { NotHere(it.getString("id"), it.getString("path"), it.optString("kind"), it.optBoolean("downloading")) } }
+    }
+
+    // ---- What a page last read from the core (LastShown.swift): shown at once the next time, until the fresh answer takes
+    // its place. In the cache folder, and only ever used for the notes folder it was read for. ----
+
+    private fun lastFile(what: String) = java.io.File(context.cacheDir, "last-$what.txt")
+    fun lastShown(what: String): String? = runCatching { lastFile(what).readText() }.getOrNull()?.takeIf { it.startsWith("${root.path}\n") }?.substringAfter('\n')
+    /** Keeps [json] for [lastShown]. Not on the UI thread. */
+    @Synchronized fun keepShown(what: String, json: String) {
+        runCatching {
+            val tmp = java.io.File(context.cacheDir, "last-$what.tmp")
+            tmp.writeText("${root.path}\n$json")
+            tmp.renameTo(lastFile(what))
         }
     }
     /** "Download to this device": kept here for good. False means it could not come now and comes at a later sync. */
@@ -509,11 +525,12 @@ class SyncCore(private val context: Context, private val root: File, private val
     /** Every recording on this device, newest first, and the Audire settings. */
     fun recordings(): Pair<List<AudireListed>, AudireSettings> = asked { Audire.parseList(theCore().audireJSON()) }
     /** The same with the folders inside the Audire folder ("Audire/Work"), made ones and ones holding a recording. */
-    fun recordingsAndFolders(): Triple<List<AudireListed>, AudireSettings, List<String>> = asked {
-        val json = theCore().audireJSON()
+    fun recordingsAndFolders(json: String): Triple<List<AudireListed>, AudireSettings, List<String>> = asked {
         val (l, s) = Audire.parseList(json)
         Triple(l, s, Audire.parseFolders(json, l))
     }
+    /** What [recordingsAndFolders] reads. */
+    fun audireJson(): String = asked { theCore().audireJSON() }
     /** Makes a folder inside the Audire folder and returns its path. */
     fun makeAudireFolder(parent: String, name: String): String = asked { theCore().makeAudireFolder(parent, name) }.also { changes.trySend(Unit) }
     /** Moves a note, with its recordings and transcripts, into [folder] ("Audire" or "Audire/Work"); returns its new path. */
@@ -522,8 +539,8 @@ class SyncCore(private val context: Context, private val root: File, private val
     fun deleteRecordingNote(id: String) { asked { theCore().deleteEverywhere(id) }; changes.trySend(Unit) }
     /** A note's recordings, transcripts and filled-out section. */
     fun recordingsOf(id: String): AudireNote = asked { Audire.parseNote(theCore().recordingsJSON(id)) }
-    /** Makes a note for a new recording in the Audire folder and returns its id. [kind] is what to write it up as; "" lets Styli choose. */
-    fun newRecordingNote(kind: String = ""): String = asked { theCore().newRecordingNoteAs(kind) }.also { changes.trySend(Unit) }
+    /** Makes a note for a new recording in [folder] ("Audire/Work"; "" is the Audire folder) and returns its id. [kind] is what to write it up as; "" lets Styli choose. */
+    fun newRecording(kind: String = "", folder: String = ""): String = asked { theCore().newRecording(kind, folder) }.also { changes.trySend(Unit) }
     /** Copies the finished recording [file] (Ogg Opus) into note [id] and returns the recording's name. */
     fun addRecording(id: String, file: java.io.File): String = asked { theCore().addRecordingFile(id, file.path) }.also { changes.trySend(Unit) }
     /** Saves the transcript; returns whether filling out started by itself. */
