@@ -12,7 +12,7 @@ permissions:
 jobs:
   go-and-web:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120 # room for the 90 minutes below, and the rest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -24,7 +24,9 @@ jobs:
           node-version: 26
       - run: npm ci
         working-directory: tools/editor
-      - run: make test-full
+      # make test-full with 90 minutes in place of 60: on a slow runner the sync tests have taken 58. Set here and not in the
+      # Makefile, where a change sends a store build.
+      - run: STYLI_TEST_FULL=1 make test TESTFLAGS="-count=1 -timeout 90m"
       - run: make cross
 
   # A rename that only changes capitals, on real disks that take both names for one file.
