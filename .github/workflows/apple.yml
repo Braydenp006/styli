@@ -145,12 +145,14 @@ jobs:
           path: apple/Styli/Styli.ipa
           retention-days: 14
 
-      # What the signing job needs that an outside tool made: the frameworks and the Xcode project. A tar keeps the
-      # frameworks' links and permissions, which an artifact loses.
+      # What the signing job needs that an outside tool made: the frameworks, the Xcode project and the Info.plist files
+      # xcodegen writes from project.yml. A tar keeps the frameworks' links and permissions, which an artifact loses.
       - name: Pack what the signing job needs
         id: pack
         if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.testflight) }}
-        run: tar -czf "$RUNNER_TEMP/to-sign.tgz" apple/Frameworks apple/Styli/Styli.xcodeproj
+        run: |
+          tar -czf "$RUNNER_TEMP/to-sign.tgz" apple/Frameworks apple/Styli/Styli.xcodeproj \
+            apple/Styli/Info.plist apple/StyliWidgets/Info.plist apple/StyliMessages/Info.plist apple/StyliWatch/Info.plist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.pack.outcome == 'success'
         with:
