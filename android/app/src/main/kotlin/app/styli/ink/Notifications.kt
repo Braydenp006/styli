@@ -49,6 +49,7 @@ object Notify {
         Kind("conflict", "Conflict", "notes need settling", true),
         Kind("failed", "Failed change", "changes failed", true),
         Kind("rollback", "Rollback", "rollback events", true),
+        Kind("aiaddress", "AI address changed", "AI addresses changed", true),
         Kind("device", "Devices", "device events", false),
         Kind("ai", "AI reading", "readings finished", false),
         Kind("zombie", "Zombie files", "deleted files came back", false),

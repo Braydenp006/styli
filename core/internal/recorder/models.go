@@ -18,13 +18,16 @@ type Model struct {
 	File  string `json:"file"`
 	Size  int64  `json:"size"` // bytes, as published
 	About string `json:"about"`
+	// SHA256 is the file's, so a changed file is refused even if the site it comes from says it is right. Empty means
+	// Styli doesn't know it yet, and the site's own is used.
+	SHA256 string `json:"-"`
 }
 
 var Models = []Model{
-	{"tiny", "ggml-tiny.bin", 77691713, "Fastest, least accurate"},
-	{"base", "ggml-base.bin", 147951465, "Fast, good for clear speech"},
-	{"small", "ggml-small.bin", 487601967, "Slower, more accurate"},
-	{"turbo", "ggml-large-v3-turbo-q5_0.bin", 574041195, "Most accurate; best with a graphics card"},
+	{"tiny", "ggml-tiny.bin", 77691713, "Fastest, least accurate", ""},
+	{"base", "ggml-base.bin", 147951465, "Fast, good for clear speech", ""},
+	{"small", "ggml-small.bin", 487601967, "Slower, more accurate", ""},
+	{"turbo", "ggml-large-v3-turbo-q5_0.bin", 574041195, "Most accurate; best with a graphics card", ""},
 }
 
 // ModelChoice is a model with whether it is on this computer and in use.
@@ -62,8 +65,8 @@ var (
 	ErrNotAModel   = errors.New("recorder: that file isn't a whisper.cpp model")
 )
 
-// DownloadModel downloads a model in the background, checks it against its size and the SHA-256 the server publishes
-// for it, and uses it from then on. Nothing of the person's is sent: it is a plain download.
+// DownloadModel downloads a model in the background, checks it against its size and its SHA-256 (see Model), and
+// uses it from then on. Nothing of the person's is sent: it is a plain download.
 func (r *Recorder) DownloadModel(key string) error {
 	var m *Model
 	for i := range Models {
@@ -109,8 +112,9 @@ func (r *Recorder) fetch(m Model, d *Download) error {
 	if err != nil {
 		return err
 	}
-	// The published SHA-256 is on the first answer, before the redirect to the file's storage.
-	var want string
+	// Where Styli has no SHA-256 of its own, the published one is on the first answer, before the redirect to the file's
+	// storage.
+	want := m.SHA256
 	c := *r.o.HTTP
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if want == "" && req.Response != nil {

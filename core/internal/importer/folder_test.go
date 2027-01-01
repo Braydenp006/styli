@@ -374,3 +374,15 @@ func TestImportFolderKeepsLayoutAndConvertsEvernote(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestImportFolderLeavesOutWindowsShortcuts(t *testing.T) {
+	src := t.TempDir()
+	writeTree(t, src, map[string]string{"a.md": "x", "Site.URL": "y", "sub/app.lnk": "z", "sub/desktop.ini": "w", "sub/b.md": "v"})
+	final, rep, err := ImportFolder(src, t.TempDir(), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(t, final); len(got) != 2 || rep.Skipped["Windows shortcut file"] != 3 {
+		t.Fatalf("%v, %v", got, rep.SkippedLines())
+	}
+}

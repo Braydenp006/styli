@@ -412,6 +412,9 @@ func (v *Vault) apply(id string, base uint64, want Group, keep bool) (Group, err
 			return cur, ErrConflict
 		}
 	}
+	if err := checkShortcuts(cur, want); err != nil {
+		return Group{}, err
+	}
 	if want.Dir != "" {
 		return v.applyNotebook(cur, want, keep)
 	}

@@ -14,6 +14,7 @@ enum Notify {
         Kind(id: "conflict", title: "Conflict", many: "notes need settling", on: true),
         Kind(id: "failed", title: "Failed change", many: "changes failed", on: true),
         Kind(id: "rollback", title: "Rollback", many: "rollback events", on: true),
+        Kind(id: "aiaddress", title: "AI address changed", many: "AI addresses changed", on: true),
         Kind(id: "device", title: "Devices", many: "device events", on: false),
         Kind(id: "ai", title: "AI reading", many: "readings finished", on: false),
         Kind(id: "zombie", title: "Zombie files", many: "deleted files came back", on: false),

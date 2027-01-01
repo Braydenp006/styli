@@ -1,0 +1,16 @@
+{
+  "name": "styli-mermaid",
+  "private": true,
+  "type": "module",
+  "description": "Builds Mermaid's single file with a newer DOMPurify than its own build carries. Output is committed to core/internal/web/ui/static/vendor/mermaid/.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "mermaid": "11.17.2"
+  },
+  "overrides": {
+    "dompurify": "3.5.3"
+  }
+}

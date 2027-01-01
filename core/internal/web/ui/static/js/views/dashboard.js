@@ -10,6 +10,7 @@ import { showToast } from "../toast.js";
 import { atriumTabs, soonCard } from "../atriumparts.js";
 import { recoveryCard, loadRecovery } from "../atriummove.js";
 import { attentionItems, describeJob, describeTimeCheck, describeOffset, baseName, recoveryWhy } from "../attention.js";
+import { folderDevices } from "../pairingtext.js";
 
 const POLL_MS = 20000;
 let app = { refreshFolders() {} };
@@ -61,7 +62,7 @@ function draw() {
   const { status } = data;
   const hub = status.hub;
   const run = status.last_maid_run;
-  const items = attentionItems({ run, missing: data.missing, failed: status.failed_commits, recovery: status.recovery, rollback: status.rollback });
+  const items = attentionItems({ run, missing: data.missing, failed: status.failed_commits, recovery: status.recovery, rollback: status.rollback, devices: data.devices || [] });
   document.dispatchEvent(new CustomEvent("attention-count", { detail: items.length })); // keeps the sidebar badge in step
 
   setChildren(element,
@@ -124,6 +125,15 @@ function itemBody(item) {
           h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: () => { location.hash = href.trash(); } }, "Review in trash")),
       ];
     }
+    case "devices":
+      return [
+        h("div", { class: "attention-text" },
+          h("strong", {}, item.names.length === 1 ? "A device came with this folder" : `${item.names.length} devices came with this folder`),
+          h("p", {}, item.names.join(", ")),
+          h("p", { class: "hint" }, folderDevices(item.names.length))),
+        h("div", { class: "attention-actions" },
+          h("a", { class: "sty-btn sty-btn--secondary", href: href.settings() }, "Look in Settings")),
+      ];
     case "rollback":
       return [
         h("div", { class: "attention-text" },
@@ -317,6 +327,7 @@ function devicesCard(devices) {
         h("strong", {}, d.name || "Unnamed device"),
         h("div", { class: "hint" }, revoked
           ? `Revoked ${relativeTime(d.revoked_at)}. It can't sync.`
+          : d.pending ? "Came with this folder. It can't sync unless you trust it."
           : d.last_seen ? `Last seen ${relativeTime(d.last_seen)}.` : "Not seen yet.")));
   });
   return h("section", { class: "dash-card", "aria-labelledby": "devices-title" },

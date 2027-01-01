@@ -2,7 +2,7 @@
 // (atriummove.js). Run with `node --test`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { moveLine, copyText, followText, followerLine } from "../ui/static/js/atriummove.js";
+import { moveLine, askText, copyText, followText, followerLine } from "../ui/static/js/atriummove.js";
 
 const atrium = (phase, more = {}) => ({ role: "atrium", phase, to: "b2", to_name: "Study PC", since: "2026-12-11T10:00:00Z", hosts: [], followers: [], ...more });
 const device = (phase, more = {}) => ({ role: "device", phase, to_name: "Study PC", here: false, ...more });
@@ -29,6 +29,16 @@ test("the computer the atrium moves to shows the copy", () => {
   assert.match(copyText({ phase: "ready" }), /full copy/);
   assert.match(copyText(undefined), /starts in a moment/);
   assert.equal(copyText({ phase: "copying", files: 1, done: 0 }), "This computer is taking over as the atrium: 0 of 1 file copied and checked.");
+});
+
+test("the computer the atrium moves to asks before it copies", () => {
+  const ask = { from: "Home server", by: "Work laptop", since: "2026-12-11T10:00:00Z" };
+  const line = moveLine(device("moving", { here: true, ask, copy: {} }), null);
+  assert.equal(line.kind, "ask");
+  assert.match(line.text, /^“Home server” wants to move your atrium to this computer\. It was started from the browser “Work laptop” on .+\. Only confirm if that was you\.$/);
+  assert.match(askText({ from: "", by: "" }), /^Your atrium wants .+ started from the Styli window on that computer\./);
+  assert.equal(moveLine(device("moving", { here: true, ask: null, declined: true }), null).kind, "declined");
+  assert.equal(moveLine(device("moving", { here: true, ask: null }), null).kind, "here"); // confirmed
 });
 
 test("only a replacement atrium asks to be followed; a signed move is followed by itself", () => {

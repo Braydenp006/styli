@@ -58,6 +58,8 @@ type Info struct {
 	To        string              `json:"to"`      // the new machine's key ID, which becomes the atrium's
 	ToName    string              `json:"to_name"` // its name in the device list
 	Since     time.Time           `json:"since"`
+	From      string              `json:"from,omitempty"`      // this atrium's name, for the question on the new machine
+	By        string              `json:"by,omitempty"`        // the browser it was started from ("" for the atrium's own window)
 	Statement *recovery.Statement `json:"statement,omitempty"` // once Moved
 }
 
@@ -67,6 +69,8 @@ type stateFile struct {
 	To        string              `json:"to,omitempty"`
 	ToName    string              `json:"to_name,omitempty"`
 	Since     time.Time           `json:"since,omitzero"`
+	From      string              `json:"from,omitempty"`
+	By        string              `json:"by,omitempty"`
 	Statement *recovery.Statement `json:"statement,omitempty"`
 	// Followed: devices that were shown the statement here, and when.
 	Followed map[string]time.Time `json:"followed,omitempty"`
@@ -117,7 +121,7 @@ func (s *State) Info() Info {
 }
 
 func (s *State) info() Info {
-	return Info{Phase: s.f.Phase, To: s.f.To, ToName: s.f.ToName, Since: s.f.Since, Statement: s.f.Statement}
+	return Info{Phase: s.f.Phase, To: s.f.To, ToName: s.f.ToName, Since: s.f.Since, From: s.f.From, By: s.f.By, Statement: s.f.Statement}
 }
 
 // Frozen says whether this atrium takes no changes now: from the moment the
@@ -136,13 +140,15 @@ func (s *State) FrozenFor(id string) bool {
 	return s.f.Phase != "" && !(s.f.Phase == Moving && id == s.f.To)
 }
 
-// Begin starts moving the atrium to the device to (named name).
-func (s *State) Begin(to, name string) error {
+// Begin starts moving the atrium to the device to (named name). from is this
+// atrium's name and by the browser the person used, which the new machine
+// shows when it asks.
+func (s *State) Begin(to, name, from, by string) error {
 	return s.change(func(f *stateFile) error {
 		if f.Phase != "" {
 			return ErrBusy
 		}
-		f.Phase, f.To, f.ToName, f.Since = Moving, to, name, s.now().UTC()
+		f.Phase, f.To, f.ToName, f.Since, f.From, f.By = Moving, to, name, s.now().UTC(), from, by
 		return nil
 	})
 }
@@ -187,9 +193,20 @@ func (s *State) Cancel() error {
 		case Moved:
 			return ErrMoved
 		}
-		f.Phase, f.To, f.ToName, f.Since = "", "", "", time.Time{}
+		f.Phase, f.To, f.ToName, f.Since, f.From, f.By = "", "", "", time.Time{}, "", ""
 		return nil
 	})
+}
+
+// Decline is the person at the new machine (caller) saying no: the move stops.
+func (s *State) Decline(caller string) error {
+	s.mu.Lock()
+	err := target(&s.f, caller)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return s.Cancel()
 }
 
 func target(f *stateFile, caller string) error {

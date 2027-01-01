@@ -24,6 +24,14 @@ export function copyText(p) {
   return "This computer is taking over as the atrium. Copying your notes starts in a moment.";
 }
 
+// The question on the computer the atrium wants to move to: who started it, and what a yes does. Nothing is copied
+// before the yes. ask is {from, by, since}, the atrium's own words.
+export function askText(ask) {
+  const when = fullDate(ask.since);
+  const by = ask.by ? `the browser “${ask.by}”` : "the Styli window on that computer";
+  return `${ask.from ? `“${ask.from}”` : "Your atrium"} wants to move your atrium to this computer. It was started from ${by}${when ? ` on ${when}` : ""}. Only confirm if that was you.`;
+}
+
 // The line at the top of every page, or null. move is GET /api/handover (null
 // when sync is off); offer is a new atrium this device can follow, if any.
 export function moveLine(move, offer) {
@@ -33,6 +41,8 @@ export function moveLine(move, offer) {
     return null;
   }
   if (move?.role === "device" && moving(move.phase)) {
+    if (move.here && move.ask) return { kind: "ask", text: askText(move.ask), ask: move.ask };
+    if (move.here && move.declined) return { kind: "declined", text: "You said no, so nothing is copied to this computer. If your atrium still says it is moving, press Stop the move there." };
     if (move.here) return { kind: "here", text: copyText(move.copy) };
     return { kind: "waiting", text: `Your atrium is moving to ${move.to_name}. What you change here waits, and syncs once it has.` };
   }
@@ -81,6 +91,20 @@ async function follow(onDone) {
   onDone();
 }
 
+async function answerMove(ask, yes, onDone) {
+  try {
+    await api.post("/api/handover/answer", { yes, since: ask.since });
+    showToast(yes ? "Confirmed. This computer copies your notes now." : "Not moved. Nothing was copied.");
+  } catch (err) {
+    showToast(said(err));
+  }
+  onDone();
+}
+
+const askButtons = (ask, onDone) => h("div", { class: "banner-actions" },
+  btn("Confirm", "primary", () => answerMove(ask, true, onDone)),
+  btn("Don't move it here", "secondary", () => answerMove(ask, false, onDone)));
+
 // ---- the line at the top of every page ----
 
 // moveLineElement is mounted once, above the page; it hides itself when there
@@ -88,14 +112,18 @@ async function follow(onDone) {
 export function moveLineElement() {
   const el = h("div", { class: "banner move-line", role: "status", hidden: true, style: "margin: var(--space-2) var(--space-4) 0" });
   let timer = null;
+  let shown = "";
   async function refresh() {
     const [move, offer] = await Promise.all([loadMove(), loadOffer()]);
     const line = moveLine(move, offer);
     el.hidden = !line;
-    if (line) {
+    const now = line ? JSON.stringify(line) : "";
+    if (line && now !== shown) { // drawn again only when it changed, so a button keeps its focus
       setChildren(el, h("span", { class: "grow" }, line.text),
-        line.kind === "follow" ? h("div", { class: "banner-actions" }, btn("Follow", "primary", () => follow(refresh))) : null);
+        line.kind === "follow" ? h("div", { class: "banner-actions" }, btn("Follow", "primary", () => follow(refresh))) : null,
+        line.kind === "ask" ? askButtons(line.ask, () => { document.dispatchEvent(new CustomEvent("atrium-move-changed")); refresh(); }) : null);
     }
+    shown = now;
     clearTimeout(timer);
     timer = setTimeout(tick, line && line.kind !== "moved" && line.kind !== "follow" ? BUSY_POLL_MS : POLL_MS);
   }
@@ -137,7 +165,7 @@ export function changeAtriumCard() {
         h("p", {}, `Moving to ${move.to_name} since ${relativeTime(move.since)}.`),
         h("p", { class: "hint" }, move.phase === "copying"
           ? `${move.to_name} is copying your notes and checking each one. Your other devices keep working and send their changes once it has finished.`
-          : `Waiting for ${move.to_name} to send what it has and start copying. Keep Styli open on it.`),
+          : `Waiting for ${move.to_name}. Open Styli on it and press Confirm; then it sends what it has and starts copying. On a computer with no screen, run “styli take-over” there instead.`),
         h("div", { class: "banner-actions" }, btn("Stop the move", "secondary", stop)));
     }
     if (move.phase === "moved") {
@@ -160,7 +188,10 @@ export function changeAtriumCard() {
 
   function drawDevice(move) {
     const parts = [];
-    if (move.here && moving(move.phase)) parts.push(h("p", {}, copyText(move.copy)));
+    const line = moveLine(move, null);
+    if (line?.kind === "ask") parts.push(h("p", {}, "Your atrium wants to move to this computer. Answer at the top of this page."));
+    else if (line?.kind === "declined") parts.push(h("p", {}, line.text));
+    else if (move.here && moving(move.phase)) parts.push(h("p", {}, copyText(move.copy)));
     else if (moving(move.phase)) parts.push(h("p", {}, `Your atrium is moving to ${move.to_name}.`));
     else parts.push(h("p", { class: "hint" }, "To move your atrium to this computer, open Settings on your atrium and choose this computer under Change atrium."));
     if (move.can_recover_here || move.can_confirm) {
@@ -175,7 +206,7 @@ export function changeAtriumCard() {
 
   const begin = (d) => openDialog({
     title: `Move your atrium to “${d.name}”?`,
-    description: `${d.name} copies every note, checks each one, and takes over. Until it has, nothing can be changed here, and your devices keep their changes and send them afterwards. Keep Styli open on both computers. You can stop the move until the copy is checked.`,
+    description: `${d.name} asks you to confirm there first. Then it copies every note, checks each one, and takes over. Until it has, nothing can be changed here, and your devices keep their changes and send them afterwards. Keep Styli open on both computers. You can stop the move until the copy is checked.`,
     submitLabel: "Move the atrium",
     onSubmit: async () => {
       try {

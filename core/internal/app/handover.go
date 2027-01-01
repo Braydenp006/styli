@@ -11,6 +11,7 @@ import (
 
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/devicekey"
+	"styli/core/internal/devices"
 	"styli/core/internal/discovery"
 	"styli/core/internal/handover"
 	"styli/core/internal/maid"
@@ -33,13 +34,13 @@ var ErrBecameAtrium = errors.New("this machine is the atrium now; starting again
 // that replaces a lost one (Config.RecoverHere): start again with Recover.
 var ErrRecoverHere = errors.New("making this machine the atrium that replaces the lost one; starting again")
 
-// handoverDir is where a device copies the atrium's files, in its config folder.
-const handoverDir = "handover"
+// HandoverDir is where a device copies the atrium's files, in its config folder.
+const HandoverDir = "handover"
 
 // finishHandover puts a finished copy in place, before the vault is opened.
 // It returns the statement that made this machine the atrium, or nil.
 func finishHandover(cfg Config) (*recovery.Statement, error) {
-	dir := filepath.Join(cfg.ConfigDir, handoverDir)
+	dir := filepath.Join(cfg.ConfigDir, HandoverDir)
 	if !handover.Ready(dir) {
 		return nil, nil
 	}
@@ -78,7 +79,11 @@ func arrived(cfg Config, set *settings.Store, st recovery.Statement) error {
 			return err
 		}
 	}
-	if err := handover.Clear(filepath.Join(cfg.ConfigDir, handoverDir)); err != nil {
+	// The devices came with the atrium, and the person here agreed to the move.
+	if err := devices.TrustAll(cfg.Vault, cfg.ConfigDir); err != nil {
+		return err
+	}
+	if err := handover.Clear(filepath.Join(cfg.ConfigDir, HandoverDir)); err != nil {
 		return err
 	}
 	cfg.Logf("handover: this machine is the atrium now; devices follow it by themselves")
@@ -140,16 +145,17 @@ func atriumHandover(cfg Config, v *vault.Vault, key *devicekey.Key, ai *aiqueue.
 }
 
 // deviceHandover is a device's side: it says it can be an atrium, and when the
-// atrium moves to it, it copies the vault once a sync pass has sent its own
-// changes. became is closed once the copy is ready.
-func deviceHandover(ctx context.Context, cfg Config, key *devicekey.Key, engine *syncdev.Engine, became chan<- struct{}) *handover.Copier {
+// atrium moves to it, it asks the person here (the desktop window, or styli
+// take-over), then copies the vault once a sync pass has sent its own changes.
+// became is closed once the copy is ready.
+func deviceHandover(ctx context.Context, cfg Config, set *settings.Store, key *devicekey.Key, engine *syncdev.Engine, became chan<- struct{}) *handover.Copier {
 	engine.SetCanHost()
 	_, port, _ := net.SplitHostPort(DefaultSyncAddr)
 	p, _ := strconv.Atoi(port)
 	cp := &handover.Copier{
 		Do:        engine.Request,
 		VaultRoot: cfg.Vault,
-		Dir:       filepath.Join(cfg.ConfigDir, handoverDir),
+		Dir:       filepath.Join(cfg.ConfigDir, HandoverDir),
 		Addrs:     func() []string { return discovery.LocalAddrs(p) },
 		Logf:      cfg.Logf,
 		ID:        key.ID,
@@ -159,6 +165,7 @@ func deviceHandover(ctx context.Context, cfg Config, key *devicekey.Key, engine 
 		defer t.Stop()
 		wait := time.Time{}
 		var seen time.Time // when this machine first saw the atrium moving to it
+		told := false      // whether the old atrium knows the person here said no
 		for {
 			select {
 			case <-ctx.Done():
@@ -169,10 +176,29 @@ func deviceHandover(ctx context.Context, cfg Config, key *devicekey.Key, engine 
 			h := s.Handover
 			if h == nil || h.To != key.ID {
 				seen = time.Time{}
+				told = false
+				cp.NotAsked()
 				continue
 			}
+			link := set.Device().Atrium
+			if link == nil {
+				continue
+			}
+			allowed := cp.Asked(link.ID, *h)
 			if seen.IsZero() {
 				seen = time.Now()
+				if !allowed {
+					cfg.Logf("handover: the atrium asks to move to this computer. Nothing is copied until you confirm it here: in the Styli window, or with styli take-over --vault %s", cfg.Vault)
+				}
+			}
+			if !allowed {
+				if _, no := cp.Question(); no && !told {
+					told = true
+					if err := cp.Declined(ctx); err != nil {
+						cfg.Logf("handover: the atrium couldn't be told that this computer said no; stop the move on the atrium: %v", err)
+					}
+				}
+				continue
 			}
 			if time.Now().Before(wait) {
 				continue

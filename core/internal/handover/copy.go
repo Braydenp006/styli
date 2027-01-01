@@ -53,9 +53,10 @@ type Copier struct {
 	// ID is this machine's key ID: the atrium moves here when it names it.
 	ID string
 
-	h  hasher
-	mu sync.Mutex
-	p  Progress
+	h   hasher
+	mu  sync.Mutex
+	p   Progress
+	ask *Ask // the move to this machine the atrium announced (see ask.go)
 }
 
 // ErrCoder is an error the old atrium answered, with its code.
@@ -89,7 +90,8 @@ func Ready(dir string) bool {
 }
 
 // Run copies everything and gets the statement. It can be run again after it
-// stops halfway: what was copied and checked is kept.
+// stops halfway: what was copied and checked is kept. Nothing is copied until
+// the person at this machine agreed (see ask.go).
 func (c *Copier) Run(ctx context.Context) (st recovery.Statement, err error) {
 	defer func() {
 		if err != nil {
@@ -102,6 +104,9 @@ func (c *Copier) Run(ctx context.Context) (st recovery.Statement, err error) {
 			c.set(func(p *Progress) { p.Phase = "ready" })
 			return st, nil
 		}
+	}
+	if !c.allowed() {
+		return st, ErrNotAllowed
 	}
 	c.set(func(p *Progress) { *p = Progress{Phase: "starting"} })
 	res, err := c.Do(ctx, http.MethodPost, StartPath, nil, 0)
@@ -149,6 +154,9 @@ func (c *Copier) logf(f string, a ...any) {
 	}
 }
 
+// maxManifest is the longest list of files taken from an atrium: room for over a million of them.
+var maxManifest int64 = 512 << 20
+
 func (c *Copier) manifest(ctx context.Context) (Manifest, error) {
 	res, err := c.Do(ctx, http.MethodGet, ManifestPath, nil, 0)
 	if err != nil {
@@ -156,7 +164,11 @@ func (c *Copier) manifest(ctx context.Context) (Manifest, error) {
 	}
 	defer res.Body.Close()
 	var m Manifest
-	if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
+	lr := &io.LimitedReader{R: res.Body, N: maxManifest}
+	if err := json.NewDecoder(lr).Decode(&m); err != nil {
+		if lr.N <= 0 {
+			err = fmt.Errorf("the list is over %d MB", maxManifest>>20)
+		}
 		return Manifest{}, fmt.Errorf("listing the atrium's files: %w", err)
 	}
 	for _, f := range m.Files {

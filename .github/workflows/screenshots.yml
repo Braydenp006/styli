@@ -332,15 +332,6 @@ jobs:
           name: play-store-screenshots
           path: out/play-assets/
           if-no-files-found: ignore
-      - name: Sync Google Play Store screenshots and listing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -d out/play-assets ]; then
-            python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1 || python3 -m pip install --quiet pyjwt==2.15.1 cryptography==51.0.1
-            python3 android/tools/play_sync.py out/play-assets || echo "::warning::Play Store screenshot sync did not complete"
-          fi
       # Last, so every picture that worked is uploaded first: a screen that did not open turns the run red.
       - name: Check every screen opened
         if: ${{ !cancelled() }}
@@ -349,4 +340,28 @@ jobs:
             echo "::error::$(wc -l < out/android-failed.txt) Android screen(s) did not open. The crash is in the photograph step's log."
             { echo "### Android screens that did not open"; echo; sed 's/^/- /' out/android-failed.txt; } >> "$GITHUB_STEP_SUMMARY"
             exit 1
+          fi
+
+  # The listing, apart from the emulator and Gradle: only this job sees the Play key, which is in the "stores"
+  # environment that only main may use (docs/ANDROID-PLAY.md).
+  play-listing:
+    needs: android
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: stores
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: play-store-screenshots
+          path: out/play-assets
+        continue-on-error: true # none made
+      - name: Sync Google Play Store screenshots and listing
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -d out/play-assets ]; then
+            python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1 || python3 -m pip install --quiet pyjwt==2.15.1 cryptography==51.0.1
+            python3 android/tools/play_sync.py out/play-assets || echo "::warning::Play Store screenshot sync did not complete"
           fi

@@ -7,7 +7,7 @@ import { relativeTime, fullDate } from "../time.js";
 import { atriumTabs } from "../atriumparts.js";
 import { moveText } from "./notebook.js";
 
-const KINDS = [["all", "Everything"], ["maid", "Cleanup"], ["device", "Devices"], ["browser", "Browsers"], ["conflict", "Conflicts"], ["zombie", "Zombie files"], ["rollback", "Rollbacks"], ["failed", "Failed changes"], ["ai", "AI reading"]];
+const KINDS = [["all", "Everything"], ["maid", "Cleanup"], ["device", "Devices"], ["browser", "Browsers"], ["conflict", "Conflicts"], ["zombie", "Zombie files"], ["rollback", "Rollbacks"], ["failed", "Failed changes"], ["ai", "AI reading"], ["aiaddress", "AI address"]];
 let events = [];
 let moves = [];
 let kind = "all";

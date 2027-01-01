@@ -102,11 +102,47 @@ func (s *server) devicesOff(w http.ResponseWriter) bool {
 	return false
 }
 
+// deviceDTO is a device with what undoing its changes to the AI's addresses would put back, one line each.
+type deviceDTO struct {
+	devices.Device
+	AIUndo []string `json:"ai_undo,omitempty"`
+}
+
+func (s *server) deviceList() []deviceDTO {
+	removed := func(id string) bool { return !s.Devices.Trusted(id) }
+	out := []deviceDTO{}
+	for _, d := range s.Devices.List() {
+		dto := deviceDTO{Device: d}
+		if s.Settings != nil {
+			back, err := s.Settings.AIUndo(d.ID, removed)
+			if err != nil {
+				s.Logf("web: changes to the AI's addresses: %v", err)
+			}
+			for _, c := range back {
+				dto.AIUndo = append(dto.AIUndo, c.BackText())
+			}
+		}
+		out = append(out, dto)
+	}
+	return out
+}
+
+// undoDeviceAI puts back the AI addresses a device changed, offered when it is revoked.
+func (s *server) undoDeviceAI(w http.ResponseWriter, r *http.Request) {
+	s.changeDevice(w, r, func(id string) error {
+		back, err := s.Settings.UndoAI(id, func(id string) bool { return !s.Devices.Trusted(id) })
+		if err == nil && len(back) > 0 {
+			s.Activity.Add(activity.AIAddress, "An AI address a device had changed was put back.")
+		}
+		return err
+	})
+}
+
 func (s *server) listDevices(w http.ResponseWriter, r *http.Request) {
 	if s.devicesOff(w) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"devices": s.Devices.List()})
+	writeJSON(w, http.StatusOK, map[string]any{"devices": s.deviceList()})
 }
 
 func (s *server) changeDevice(w http.ResponseWriter, r *http.Request, do func(string) error) {
@@ -120,12 +156,19 @@ func (s *server) changeDevice(w http.ResponseWriter, r *http.Request, do func(st
 		s.Logf("web: device change: %v", err)
 		fail(w, http.StatusInternalServerError, "internal", "Couldn't save the device list. Nothing was changed.")
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"devices": s.Devices.List()})
+		writeJSON(w, http.StatusOK, map[string]any{"devices": s.deviceList()})
 	}
 }
 
 func (s *server) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	s.changeDevice(w, r, func(id string) error { return s.noteDevice(id, "was revoked", s.Devices.Revoke) })
+}
+
+// trustDevice lets a device the notes folder brought sync (devices.Device.Pending); saying no to it is revoking it.
+func (s *server) trustDevice(w http.ResponseWriter, r *http.Request) {
+	s.changeDevice(w, r, func(id string) error {
+		return s.noteDevice(id, "came with the notes folder and was trusted", s.Devices.Accept)
+	})
 }
 
 // setDeviceAdmin turns a device's "Can pair new devices" switch on or off.
@@ -153,7 +196,7 @@ func (s *server) setDeviceAdmin(w http.ResponseWriter, r *http.Request) {
 		s.Logf("web: device change: %v", err)
 		fail(w, http.StatusInternalServerError, "internal", "Couldn't save the device list. Nothing was changed.")
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"devices": s.Devices.List()})
+		writeJSON(w, http.StatusOK, map[string]any{"devices": s.deviceList()})
 	}
 }
 

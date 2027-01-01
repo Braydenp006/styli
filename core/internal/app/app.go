@@ -237,6 +237,11 @@ func Run(parent context.Context, cfg Config) error {
 			return fmt.Errorf("handover: %w", err)
 		}
 	}
+	// Before the counter's copy below, which marks this folder as one this machine has run on.
+	_, ranErr := os.Stat(filepath.Join(cfg.ConfigDir, "seq"))
+	if err := devices.Remember(cfg.Vault, cfg.ConfigDir, ranErr == nil); err != nil {
+		return err
+	}
 	if cfg.Recover {
 		if cfg.SyncAddr == "" {
 			return errors.New("recovery needs sync: give a sync address, which devices reach this atrium on")
@@ -409,7 +414,7 @@ func Run(parent context.Context, cfg Config) error {
 			}
 		})
 		moved = deviceRecovery(cfg, set, key, engine)
-		handoverCopy = deviceHandover(ctx, cfg, key, engine, became)
+		handoverCopy = deviceHandover(ctx, cfg, set, key, engine, became)
 		wg.Add(2)
 		go func() { defer wg.Done(); engine.Run(ctx) }()
 		go func() { defer wg.Done(); moved.w.Run(ctx) }()
@@ -448,7 +453,7 @@ func Run(parent context.Context, cfg Config) error {
 		if err != nil {
 			return err
 		}
-		devs, err := devices.Open(cfg.Vault)
+		devs, err := devices.OpenKnown(cfg.Vault, cfg.ConfigDir)
 		if err != nil {
 			return err
 		}
@@ -457,6 +462,15 @@ func Run(parent context.Context, cfg Config) error {
 			return fmt.Errorf("cannot listen for sync on %s: %w", cfg.SyncAddr, err)
 		}
 		devList = devs
+		waiting := 0
+		for _, d := range devs.List() {
+			if d.Pending {
+				waiting++
+			}
+		}
+		if waiting > 0 {
+			cfg.Logf("sync: this folder brought %d paired devices that this machine doesn't know. They can't sync until you trust them in Settings, Devices", waiting)
+		}
 		pair = pairing.NewAtrium(key.ID, devs)
 		pair.SetObserver(feed.Add)
 		// `styli pair` on this machine runs the atrium's side of a pairing, so no browser is needed (pairing.ServeLocal).

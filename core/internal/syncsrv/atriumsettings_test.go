@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"styli/core/internal/activity"
 	"styli/core/internal/browsers"
 	"styli/core/internal/settings"
 )
@@ -219,5 +221,38 @@ func TestTheAtriumAsksDevicesForItsPasswordWhenSwitchedOn(t *testing.T) {
 	pw.set = false
 	if s, _, _ := send(t, b, "PUT", e.url+"/sync/v1/settings", `{"name":"Open"}`); s != 200 {
 		t.Fatalf("switch on but no password: %d", s)
+	}
+}
+
+// A device that points the AI at another address is named in the feed, which every device shows.
+func TestADeviceMovingTheAIIsSaid(t *testing.T) {
+	var said []string
+	var st *settings.Store
+	e := tlsSetupWith(t, func(d *Deps) {
+		var err error
+		if st, err = settings.Open(d.Vault.Root(), t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		d.Settings = st
+		d.Observe = func(kind, text string) {
+			if kind == activity.AIAddress {
+				said = append(said, text)
+			}
+		}
+	})
+	_, phone := e.device(t, true)
+	put := func(body string) {
+		t.Helper()
+		if code, c, _ := send(t, phone, "PUT", e.url+"/sync/v1/settings", body); code != 200 {
+			t.Fatalf("PUT %s: %d %s", body, code, c)
+		}
+	}
+	put(`{"trash_retention_days":5}`)
+	if len(said) != 0 {
+		t.Fatalf("another setting was announced: %v", said)
+	}
+	put(`{"ai":{"conversion":{"server":"http://10.0.0.9:11434/v1","model":"m"}}}`)
+	if len(said) != 1 || !strings.Contains(said[0], "turned on the AI that reads your handwriting, at 10.0.0.9:11434") {
+		t.Fatalf("said: %v", said)
 	}
 }

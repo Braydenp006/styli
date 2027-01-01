@@ -39,24 +39,45 @@ func Page(data []byte, n int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer d.Close()
 	return d.Page(n)
 }
 
 // Doc is an opened PDF, so that many of its pages can be read without parsing
 // the file again for each. One Doc is not for use by two goroutines at once.
-type Doc struct{ r *pdf.Reader }
+type Doc struct {
+	r     *pdf.Reader
+	apart *process // set when another process reads it, and then r is not
+}
 
-// Open parses a PDF for Doc.Page.
+// Open parses a PDF for Doc.Page, in a process of its own where that is possible (see Main). Close it after.
 func Open(data []byte) (*Doc, error) {
+	if apart {
+		return openApart(data)
+	}
+	return openHere(data)
+}
+
+// Close lets go of the PDF.
+func (d *Doc) Close() {
+	if d != nil && d.apart != nil {
+		d.apart.close()
+	}
+}
+
+func openHere(data []byte) (*Doc, error) {
 	r, err := open(data)
 	if err != nil {
 		return nil, err
 	}
-	return &Doc{r}, nil
+	return &Doc{r: r}, nil
 }
 
 // Page is as the function Page, for an opened PDF.
 func (d *Doc) Page(n int) (string, error) {
+	if d.apart != nil {
+		return d.apart.page(n)
+	}
 	r := d.r
 	text := ""
 	if err := safe(func() error {

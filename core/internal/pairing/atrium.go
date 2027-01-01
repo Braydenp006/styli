@@ -269,7 +269,7 @@ func (a *Atrium) StartAs(deviceID, name string, exporter, msgA []byte, confirm b
 			if d.RevokedAt != nil {
 				return nil, nil, ErrRevokedKey
 			}
-			if !confirm {
+			if !confirm && !d.Pending {
 				return nil, nil, ErrKnownKey
 			}
 		}
@@ -388,6 +388,11 @@ func (a *Atrium) Vouch(deviceID string, st recovery.Statement, list []recovery.K
 	}
 	if err == nil {
 		err = recovery.CheckKnown(list)
+	}
+	if err == nil && recovery.Future(b.At, a.now()) {
+		// The other devices would refuse it, and it can only be confirmed once.
+		s.end(Failed, "The clock on “"+s.name+"” is more than a day ahead of this atrium's, so your other devices would not believe it. Set both clocks right, then start again for new words.")
+		return a.status(), ErrClock
 	}
 	if err != nil {
 		s.end(Failed, "The device sent a statement that was not valid. Start again for new words.")

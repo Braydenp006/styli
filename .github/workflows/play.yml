@@ -25,10 +25,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Runs the repository's own code (Go, Gradle and their plugins), so no secret is ever here: only whether each is set.
-  build:
+  # The keys are in the "stores" environment, which only main may use (docs/ANDROID-PLAY.md). This job says whether each
+  # is set, and runs nothing else.
+  keys:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    environment: stores
     outputs:
       sign: ${{ steps.secrets.outputs.sign }}
       upload: ${{ steps.secrets.outputs.upload }}
@@ -51,36 +54,35 @@ jobs:
           echo "sign=$sign" >> "$GITHUB_OUTPUT"
           echo "upload=$upload" >> "$GITHUB_OUTPUT"
 
-      - if: steps.secrets.outputs.sign == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - if: steps.secrets.outputs.sign == 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+  # Runs the repository's own code (Go, Gradle and their plugins), so no secret is ever here.
+  build:
+    needs: keys
+    if: needs.keys.outputs.sign == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
-      - if: steps.secrets.outputs.sign == 'true'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 25
           cache: gradle
-      - if: steps.secrets.outputs.sign == 'true'
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
-      - if: steps.secrets.outputs.sign == 'true'
-        run: sdkmanager "ndk;27.3.13750724" "cmake;3.22.1"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "ndk;27.3.13750724" "cmake;3.22.1"
       - name: Install gomobile at the version in go.mod
-        if: steps.secrets.outputs.sign == 'true'
         working-directory: core
         run: |
           v=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
           go install golang.org/x/mobile/cmd/gomobile@$v golang.org/x/mobile/cmd/gobind@$v
           "$(go env GOPATH)/bin/gomobile" init
-      - if: steps.secrets.outputs.sign == 'true'
-        run: make android-core ANDROID_HOME="$ANDROID_HOME"
+      - run: make android-core ANDROID_HOME="$ANDROID_HOME"
 
       # The version code is this workflow's run number, so each bundle is newer than the last one Play has.
       - name: Build the release bundle
-        if: steps.secrets.outputs.sign == 'true'
         working-directory: android
         env:
           STYLI_VERSION_CODE: ${{ github.run_number }}
@@ -88,8 +90,7 @@ jobs:
           ./gradlew bundleRelease
           # Without the upload key Gradle signs with the debug key: that signature goes, and the next job puts the real one on.
           zip -q -d app/build/outputs/bundle/release/app-release.aab 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' META-INF/MANIFEST.MF
-      - if: steps.secrets.outputs.sign == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned
           path: |
@@ -99,12 +100,10 @@ jobs:
 
       # Build the 1024x500 Play Feature Graphic and sync the store listing text/graphics (never promotes a track).
       - name: Build Play Store assets
-        if: steps.secrets.outputs.sign == 'true'
         run: |
           python3 -m pip install --quiet --break-system-packages pillow==13.0.0 || python3 -m pip install --quiet pillow==13.0.0
           python3 android/tools/play_assets.py android/play-assets
-      - if: steps.secrets.outputs.sign == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: play-assets
           path: android/play-assets/
@@ -112,10 +111,10 @@ jobs:
 
   # Holds the keys. Runs nothing that the build job made or that Gradle brings in; of the repository only play_sync.py.
   play:
-    needs: build
-    if: needs.build.outputs.sign == 'true'
+    needs: [keys, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: stores
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -144,7 +143,7 @@ jobs:
           retention-days: 14
 
       - name: Upload to Play's internal testing track
-        if: needs.build.outputs.upload == 'true'
+        if: needs.keys.outputs.upload == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -160,7 +159,7 @@ jobs:
           path: android/play-assets
         continue-on-error: true # none made: the bundle is still sent
       - name: Sync Play Store listing
-        if: needs.build.outputs.upload == 'true'
+        if: needs.keys.outputs.upload == 'true'
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |

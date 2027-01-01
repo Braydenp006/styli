@@ -1,6 +1,6 @@
 # Vendored files
 
-Everything in this folder that is not Styli's own code was downloaded once from
+Everything in this folder that is not Styli's own code, or built from packages as the table says, was downloaded once from
 the npm registry, checked against the integrity hash npm publishes for the
 package, and copied here so the hub never loads anything from the internet
 (the page's Content-Security-Policy would forbid it anyway).
@@ -8,7 +8,7 @@ package, and copied here so the hub never loads anything from the internet
 | Package | Version | Licence | Used for | Source and integrity |
 | --- | --- | --- | --- | --- |
 | katex | 0.19.1 | MIT | `vendor/katex/` (math), without its .woff and .ttf fallbacks | https://registry.npmjs.org/katex/-/katex-0.19.1.tgz<br>`sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==` |
-| mermaid | 11.17.2 | MIT (bundles d3, dagre-d3-es, cytoscape, khroma, katex, chevrotain and lodash under MIT/ISC, and DOMPurify under Apache-2.0) | `vendor/mermaid/mermaid.min.js` (draws ```mermaid diagrams in the Read view; fetched only when a note has one). Version 11, not 12, because 12's single-file build also bundles the Eclipse Layout Kernel (EPL-2.0) | https://registry.npmjs.org/mermaid/-/mermaid-11.17.2.tgz<br>`sha512-V6K3C8EBdEsPFZXSKMJe6ppQOENxuHARr9GvHX4hh47lAbhMRD9qf4oEK7LoaRQxULMa80/qt5gHO73aCleBBg==` |
+| mermaid | 11.17.2 | MIT (bundles d3, dagre-d3-es, cytoscape, khroma, katex, chevrotain and lodash under MIT/ISC, and DOMPurify under Apache-2.0) | `vendor/mermaid/mermaid.min.js` (draws ```mermaid diagrams in the Read view; fetched only when a note has one). Version 11, not 12, because 12's single-file build also bundles the Eclipse Layout Kernel (EPL-2.0). Built here in `tools/mermaid` rather than copied from the package, so it carries DOMPurify 3.5.3: the package's own file has 3.4.12, an older one | https://registry.npmjs.org/mermaid/-/mermaid-11.17.2.tgz<br>npm integrity hashes of it and all it bundles are pinned in `tools/mermaid/package-lock.json`; rebuild with `cd tools/mermaid && npm ci --ignore-scripts && npm run build` |
 | @fontsource/inter | 5.3.0 | OFL-1.1 | `fonts/inter-*` (Latin and Latin-ext, 400/500/600) | https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz<br>`sha512-RofMylZmjlJEfELXeNHFWBRcSs75rGU/6bV2S2jfnvv/3rPXPGe0LgUJTklcHZ9lM4OZmAVFhcJPnACfb91A3g==` |
 | @fontsource/marcellus | 5.3.0 | OFL-1.1 | `fonts/marcellus-*` (400) | https://registry.npmjs.org/@fontsource/marcellus/-/marcellus-5.3.0.tgz<br>`sha512-cMnanjpiPIC7Rq4GXIA/Zal5WLSoDV5Mc681tMkWsWfKHXnRnLGlhuGeBnLF6HrqtFkiSdiuy4NCSPfOrz266w==` |
 | @fontsource/caveat | latest (2026-12-15) | OFL-1.1 | `fonts/caveat-*` (600, Latin); also `apple/Styli/Resources/Fonts/Caveat-SemiBold.ttf`, `android/.../res/font/caveat_semibold.ttf`: the tour's hand-drawn chart | https://cdn.jsdelivr.net/fontsource/fonts/caveat@latest/ |

@@ -22,6 +22,8 @@ const (
 	Browser  = "browser"
 	Conflict = "conflict"
 	Failed   = "failed"
+	// AIAddress: a paired device changed where the AI reads notes.
+	AIAddress = "aiaddress"
 )
 
 const (

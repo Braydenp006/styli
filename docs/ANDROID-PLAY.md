@@ -19,17 +19,19 @@ It asks for a password (PKCS12 uses the same one for the store and the key) and 
 
 ## 2. Add the signing secrets to GitHub
 
-With the GitHub CLI, from the folder that holds the key. The password ones ask you to type the value, so it never lands
+They go in the repo's `stores` environment, which only `main` may use: Settings, Environments, New environment, `stores`,
+then Deployment branches and tags, Selected branches and tags, and add `main`. Leave Required reviewers off, or every
+build waits for you. Then, with the GitHub CLI, from the folder that holds the key. The password ones ask you to type the value, so it never lands
 in your shell history:
 
 ```sh
-base64 -w0 styli-upload.jks | gh secret set STYLI_UPLOAD_KEYSTORE_B64 -R braydenp006/styli
-gh secret set STYLI_UPLOAD_STORE_PASSWORD -R braydenp006/styli   # the keystore password
-gh secret set STYLI_UPLOAD_KEY_PASSWORD -R braydenp006/styli     # the same password again
-gh secret set STYLI_UPLOAD_KEY_ALIAS -R braydenp006/styli --body upload
+base64 -w0 styli-upload.jks | gh secret set STYLI_UPLOAD_KEYSTORE_B64 --env stores -R braydenp006/styli
+gh secret set STYLI_UPLOAD_STORE_PASSWORD --env stores -R braydenp006/styli   # the keystore password
+gh secret set STYLI_UPLOAD_KEY_PASSWORD --env stores -R braydenp006/styli     # the same password again
+gh secret set STYLI_UPLOAD_KEY_ALIAS --env stores -R braydenp006/styli --body upload
 ```
 
-(Or on github.com: the repo's Settings, Secrets and variables, Actions, New repository secret, with the same names. For
+(Or on github.com: the repo's Settings, Environments, stores, Add environment secret, with the same names. For
 the keystore, paste the output of `base64 -w0 styli-upload.jks`.)
 
 From now on the Play workflow builds a signed bundle on each push to main and keeps it as a download on the run's page.
@@ -56,7 +58,7 @@ From now on the Play workflow builds a signed bundle on each push to main and ke
      `.iam.gserviceaccount.com`). Under App permissions add Styli, and tick **Release apps to testing tracks** (and **Manage store presence** if you want CI to sync the Play Store listing text and Feature Graphic automatically via `android/tools/play_sync.py`). Invite.
    - Add the key to GitHub, then delete the downloaded file:
      ```sh
-     gh secret set PLAY_SERVICE_ACCOUNT_JSON -R braydenp006/styli < the-key-file.json
+     gh secret set PLAY_SERVICE_ACCOUNT_JSON --env stores -R braydenp006/styli < the-key-file.json
      ```
 
 From here on every push to main that changes the Android app reaches the tablet through Play with nothing done by hand.

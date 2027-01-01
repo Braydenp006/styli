@@ -47,15 +47,27 @@ func TestThePasswordSignsATrustedBrowserBackIn(t *testing.T) {
 	if _, ok := l.Known(secret); !ok {
 		t.Fatal("signing out forgot the browser")
 	}
-	if _, err := l.SignIn(secret, pw+"x"); !errors.Is(err, ErrBadPassword) {
+	if _, _, err := l.SignIn(secret, pw+"x"); !errors.Is(err, ErrBadPassword) {
 		t.Fatalf("a wrong password: %v", err)
 	}
-	if got, err := l.SignIn(secret, pw); err != nil || got.ID != b.ID {
+	got, fresh, err := l.SignIn(secret, pw)
+	if err != nil || got.ID != b.ID {
 		t.Fatalf("the right password: %+v %v", got, err)
 	}
-	if _, _, ok := l.Check(secret); !ok {
+	if _, _, ok := l.Check(secret); ok || fresh == secret {
+		t.Fatal("the secret from before the sign-in still works")
+	}
+	// Until the browser uses the new one, the old one can still sign in with the password (its answer may have been lost).
+	if _, ok := l.Known(secret); !ok {
+		t.Fatal("a lost answer would lock the browser out")
+	}
+	if _, _, ok := l.Check(fresh); !ok {
 		t.Fatal("not signed in after the right password")
 	}
+	if _, ok := l.Known(secret); ok {
+		t.Fatal("the old secret is still known after the new one was used")
+	}
+	secret = fresh
 
 	// Kept on disk as a hash only, and still works after a restart.
 	raw := string(must(os.ReadFile(filepath.Join(root, ".ids", "browsers.json"))))
@@ -67,7 +79,7 @@ func TestThePasswordSignsATrustedBrowserBackIn(t *testing.T) {
 	if !l2.HasPassword() {
 		t.Fatal("the password was lost on reopening")
 	}
-	if _, err := l2.SignIn(secret, pw); err != nil {
+	if _, _, err := l2.SignIn(secret, pw); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -76,18 +88,18 @@ func TestThePasswordSignsATrustedBrowserBackIn(t *testing.T) {
 func TestThePasswordNeverAddsABrowser(t *testing.T) {
 	l, _ := clock(t, t.TempDir())
 	b, secret := newBrowser(t, l, "iPhone")
-	if _, err := l.SignIn(secret, pw); !errors.Is(err, ErrBadPassword) {
+	if _, _, err := l.SignIn(secret, pw); !errors.Is(err, ErrBadPassword) {
 		t.Fatalf("with no password set: %v", err)
 	}
 	l.SetPassword(b.ID, "", pw)
 	for name, s := range map[string]string{"no cookie": "", "an unknown cookie": secret + "x"} {
-		if _, err := l.SignIn(s, pw); !errors.Is(err, ErrBadPassword) {
+		if _, _, err := l.SignIn(s, pw); !errors.Is(err, ErrBadPassword) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	other, otherSecret := newBrowser(t, l, "Old laptop")
 	l.Remove(other.ID)
-	if _, err := l.SignIn(otherSecret, pw); !errors.Is(err, ErrBadPassword) {
+	if _, _, err := l.SignIn(otherSecret, pw); !errors.Is(err, ErrBadPassword) {
 		t.Fatalf("a removed browser: %v", err)
 	}
 	if l.Count() != 1 {
@@ -106,7 +118,7 @@ func TestKnownOutlivesTheSession(t *testing.T) {
 	if _, _, ok := l.Check(secret); ok {
 		t.Fatal("the session outlived its life")
 	}
-	got, err := l.SignIn(secret, pw)
+	got, secret, err := l.SignIn(secret, pw)
 	if err != nil || !got.KnownUntil.Equal(now.Add(KnownLife)) || !got.SessionExpires.Equal(now.Add(SessionLife)) {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -120,7 +132,7 @@ func TestKnownOutlivesTheSession(t *testing.T) {
 	if _, ok := l.Known(secret); ok {
 		t.Fatal("known past KnownLife")
 	}
-	if _, err := l.SignIn(secret, pw); !errors.Is(err, ErrBadPassword) {
+	if _, _, err := l.SignIn(secret, pw); !errors.Is(err, ErrBadPassword) {
 		t.Fatalf("past KnownLife: %v", err)
 	}
 }
@@ -134,22 +146,22 @@ func TestWrongPasswordsLockOneBrowserOut(t *testing.T) {
 	l.SignOut(other.ID)
 
 	for i := range MaxTries {
-		if _, err := l.SignIn(secret, "wrong"); !errors.Is(err, ErrBadPassword) {
+		if _, _, err := l.SignIn(secret, "wrong"); !errors.Is(err, ErrBadPassword) {
 			t.Fatalf("try %d: %v", i+1, err)
 		}
 	}
-	if _, err := l.SignIn(secret, pw); !errors.Is(err, ErrLocked) {
+	if _, _, err := l.SignIn(secret, pw); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked, with the right password: %v", err)
 	}
 	if err := l.SetPassword(b.ID, pw, "new password"); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked, changing the password: %v", err)
 	}
-	if _, err := l.SignIn(otherSecret, pw); err != nil {
+	if _, _, err := l.SignIn(otherSecret, pw); err != nil {
 		t.Fatalf("another browser was locked too: %v", err)
 	}
 
 	*now = now.Add(LockFor)
-	if _, err := l.SignIn(secret, pw); err != nil {
+	if _, _, err := l.SignIn(secret, pw); err != nil {
 		t.Fatalf("after the lock: %v", err)
 	}
 
@@ -163,7 +175,7 @@ func TestWrongPasswordsLockOneBrowserOut(t *testing.T) {
 	for range MaxTries - 1 {
 		l.SignIn(secret, "wrong")
 	}
-	if _, err := l.SignIn(secret, pw); err != nil {
+	if _, _, err := l.SignIn(secret, pw); err != nil {
 		t.Fatalf("a success did not reset the count: %v", err)
 	}
 	if err := l.SetPassword(b.ID, "wrong", "new password"); !errors.Is(err, ErrBadPassword) {
@@ -235,7 +247,7 @@ func TestAListFromBeforeThePassword(t *testing.T) {
 	l.SetPassword(id, "", pw)
 	l.SignOut(id)
 	*now = now.Add(60 * 24 * time.Hour) // past the old session's end
-	if _, err := l.SignIn(secret, pw); err != nil {
+	if _, _, err := l.SignIn(secret, pw); err != nil {
 		t.Fatalf("an old browser could not sign back in: %v", err)
 	}
 }
@@ -292,7 +304,7 @@ func TestSignInsAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := l.SignIn(s, pw); err != nil && !errors.Is(err, ErrBadPassword) {
+			if _, _, err := l.SignIn(s, pw); err != nil && !errors.Is(err, ErrBadPassword) {
 				odd.Add(1)
 			}
 		}()
@@ -303,7 +315,7 @@ func TestSignInsAtOnce(t *testing.T) {
 	if odd.Load() != 0 {
 		t.Fatalf("%d odd answers", odd.Load())
 	}
-	if _, err := l.SignIn(secrets[0], "another password"); err != nil {
+	if _, _, err := l.SignIn(secrets[0], "another password"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -328,7 +340,7 @@ func TestCheckPasswordForTheWindow(t *testing.T) {
 	}
 	// The window's lock-out is its own: a browser can still sign in.
 	l.SignOut(b.ID)
-	if _, err := l.SignIn(secret, pw); err != nil {
+	if _, _, err := l.SignIn(secret, pw); err != nil {
 		t.Fatalf("a browser was locked out with the window: %v", err)
 	}
 	*now = now.Add(LockFor)

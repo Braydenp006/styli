@@ -105,3 +105,22 @@ func TestKnownListKeepsWhenTheAtriumLastAnswered(t *testing.T) {
 		t.Fatalf("no file: %v, %v", s, err)
 	}
 }
+
+// A recovery dated far ahead would stay believed long after its atrium was back, so one over a day ahead is refused.
+// A clock a few hours out still works.
+func TestARecoveryDatedFarAheadIsRefused(t *testing.T) {
+	tablet, atrium := newKey(t), newKey(t)
+	known := []KnownDevice{{ID: tablet.ID, Name: "Tablet"}}
+	at := func(ahead time.Duration) Statement {
+		b := body(atrium.ID)
+		b.At = time.Now().Add(ahead)
+		st, _ := Sign(tablet, b)
+		return st
+	}
+	if _, err := Verify(at(25*time.Hour), atrium.ID, known, time.Time{}); !errors.Is(err, ErrFuture) {
+		t.Fatalf("25 hours ahead: %v, want ErrFuture", err)
+	}
+	if _, err := Verify(at(20*time.Hour), atrium.ID, known, time.Now()); err != nil {
+		t.Fatalf("20 hours ahead: %v", err)
+	}
+}

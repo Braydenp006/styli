@@ -63,10 +63,14 @@ type Browser struct {
 	// SessionHash is the SHA-256 of the session cookie's secret, never the
 	// secret itself. SessionExpires is when the session ends unless renewed.
 	// The same secret identifies the browser for KnownUntil (its cookie's life),
-	// so once the session ends it can sign back in with the atrium's password.
+	// so once the session ends it can sign back in with the atrium's password,
+	// which gives it a new secret.
 	SessionHash    string    `json:"session_hash"`
 	SessionExpires time.Time `json:"session_expires"`
 	KnownUntil     time.Time `json:"known_until,omitzero"`
+	// PrevHash is the secret before the last password sign-in, kept until the browser first uses the new one: if that
+	// answer never reached it, it can sign in with the password again. It never counts as a session.
+	PrevHash string `json:"prev_hash,omitempty"`
 }
 
 type file struct {
@@ -216,6 +220,13 @@ func (l *List) Check(session string) (b Browser, renewed, ok bool) {
 	if br == nil || !now.Before(br.SessionExpires) {
 		return Browser{}, false, false
 	}
+	if br.PrevHash != "" { // the new secret arrived, so the old one is done with
+		was := br.PrevHash
+		br.PrevHash = ""
+		if l.save() != nil {
+			br.PrevHash = was
+		}
+	}
 	if br.SessionExpires.Sub(now) <= SessionLife-RenewEvery {
 		was := *br
 		br.SessionExpires, br.KnownUntil, br.LastSeen = now.Add(SessionLife).UTC(), now.Add(KnownLife).UTC(), now.UTC()
@@ -253,7 +264,7 @@ func (l *List) List() []Browser {
 	out := make([]Browser, 0, len(l.bs))
 	for _, br := range l.bs {
 		b := *br
-		b.SessionHash = ""
+		b.SessionHash, b.PrevHash = "", ""
 		out = append(out, b)
 	}
 	sort.Slice(out, func(i, j int) bool {

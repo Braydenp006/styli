@@ -40,6 +40,7 @@ var Kinds = []Kind{
 	{ID: "conflict", Title: "Conflict", Many: "notes need settling", On: true},
 	{ID: "failed", Title: "Failed change", Many: "changes failed", On: true},
 	{ID: "rollback", Title: "Rollback", Many: "rollback events", On: true},
+	{ID: "aiaddress", Title: "AI address changed", Many: "AI addresses changed", On: true},
 	{ID: "device", Title: "Devices", Many: "device events", On: false},
 	{ID: "ai", Title: "AI reading", Many: "readings finished", On: false},
 	{ID: "zombie", Title: "Zombie files", Many: "deleted files came back", On: false},

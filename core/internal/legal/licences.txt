@@ -5,14 +5,14 @@ Styli is built with the open-source software below. Thank you to everyone who ma
 == The core (every app) ==
 
 The Go standard library and runtime
-golang.org/x/crypto v0.59.0
-golang.org/x/image v0.48.0
+golang.org/x/crypto v0.61.0
+golang.org/x/image v0.49.0
 golang.org/x/mobile v0.0.0-20261117202452-47699113848a
 golang.org/x/mod v0.43.0
-golang.org/x/net v0.63.0
+golang.org/x/net v0.65.0
 golang.org/x/sync v0.25.0
-golang.org/x/sys v0.50.0
-golang.org/x/text v0.44.0
+golang.org/x/sys v0.51.0
+golang.org/x/text v0.45.0
 golang.org/x/tools v0.53.0
 
 Copyright 2009 The Go Authors.
@@ -836,7 +836,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------
 
-modernc.org/sqlite v1.63.0
+modernc.org/sqlite v1.64.0
 
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
 
@@ -867,7 +867,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------
 
-github.com/miekg/dns v1.1.72
+github.com/miekg/dns v1.1.75
 
 BSD 3-Clause License
 
@@ -924,7 +924,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------
 
-github.com/yuin/goldmark v1.8.7
+github.com/yuin/goldmark v1.8.8
 
 MIT License
 
@@ -1086,7 +1086,7 @@ SOFTWARE.
 
 ----------------------------------------
 
-github.com/wailsapp/wails/v2 v2.17.2
+github.com/wailsapp/wails/v2 v2.17.8
 
 MIT License
 

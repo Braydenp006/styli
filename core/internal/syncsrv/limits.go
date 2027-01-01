@@ -21,6 +21,9 @@ var (
 	// waiting for notes the atrium has neither live nor in its trash (one
 	// emptied from the trash, or an ID it never had).
 	UnknownCandidates = 20
+	// NoteCandidates is how many recovery copies of one note one device may have waiting. There is no limit on how many
+	// notes: a rollback can hand over every one.
+	NoteCandidates = 20
 )
 
 // errBusy is a limit above: answered 503, try again later.
@@ -105,6 +108,27 @@ func (s *server) tooManyUnknown(device string) (bool, error) {
 		}
 	}
 	return n >= UnknownCandidates, nil
+}
+
+// tooManyOfOne says whether device already has NoteCandidates recovery copies of the note id waiting.
+func (s *server) tooManyOfOne(device, id string) (bool, error) {
+	cs, err := s.Vault.ListCandidates()
+	if err != nil {
+		return false, err
+	}
+	n := 0
+	for _, c := range cs {
+		if c.Device == device && c.Group.ID == id {
+			n++
+		}
+	}
+	return n >= NoteCandidates, nil
+}
+
+// paired says whether id is a device that may sync: anyone on the network can connect, and only a paired device's
+// visits are written down.
+func (s *server) paired(id string) bool {
+	return id != "" && (s.Devices == nil || s.Devices.Trusted(id))
 }
 
 // unknown says whether id is neither live nor in the trash here.

@@ -112,7 +112,19 @@ func (w *hoWorld) wire(d *device) {
 // begin moves the atrium to the laptop, as the person does on its page.
 func (w *hoWorld) begin() {
 	w.t.Helper()
-	must(0, w.old.state.Begin(w.d1.k.ID, "Laptop"))
+	must(0, w.old.state.Begin(w.d1.k.ID, "Laptop", "Home server", "Work laptop"))
+	w.allow(true)
+}
+
+// allow answers on the laptop the question whether the atrium may move to it.
+func (w *hoWorld) allow(yes bool) {
+	w.t.Helper()
+	w.copier.Asked(w.old.key.ID, w.old.state.Info())
+	q, _ := w.copier.Question()
+	if q == nil {
+		w.t.Fatal("the laptop asks nothing")
+	}
+	must(0, handover.Answer(w.copier.Dir, *q, yes))
 }
 
 // copyAll is the laptop copying the vault, up to the signed statement.
@@ -356,4 +368,28 @@ func code(err error) string {
 		return e.Code
 	}
 	return ""
+}
+
+// The laptop's person says no: nothing is copied, and the atrium takes changes again.
+func TestHandoverDeclined(t *testing.T) {
+	w := newHoWorld(t)
+	must(0, w.old.state.Begin(w.d1.k.ID, "Laptop", "Home server", ""))
+	if _, err := w.copier.Run(context.Background()); !errors.Is(err, handover.ErrNotAllowed) {
+		t.Fatalf("copied before anyone agreed: %v", err)
+	}
+	// Another device can't answer for it.
+	other := &handover.Copier{Do: w.d2.e.Request}
+	if err := other.Declined(context.Background()); err == nil || w.old.state.Info().Phase != handover.Moving {
+		t.Fatalf("the tablet stopped the laptop's move: %v", err)
+	}
+	w.allow(false)
+	if _, err := w.copier.Run(context.Background()); !errors.Is(err, handover.ErrNotAllowed) {
+		t.Fatalf("copied after a no: %v", err)
+	}
+	must(0, w.copier.Declined(context.Background()))
+	if w.old.state.Frozen() {
+		t.Fatal("the atrium is still frozen after a no")
+	}
+	write(t, w.d2.v, w.id, "line one\nafter the no\n")
+	w.d2.sync(t)
 }

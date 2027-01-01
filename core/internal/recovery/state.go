@@ -22,8 +22,8 @@ import (
 // report. It is beside the atrium's key, which the statement is about.
 const StateFile = "recovery.json"
 
-// MaxReported is the most notes one device's report may list.
-const MaxReported = 200000
+// MaxReported is the most notes one device's report may list, and the most kept from all of them together.
+var MaxReported = 200000
 
 var (
 	ErrNotRecovering = errors.New("recovery: this atrium is not waiting to be confirmed")
@@ -213,6 +213,9 @@ func (s *State) AddReport(deviceID, name string, notes []KnownNote) error {
 	}
 	nr.Notes = slices.Clone(r.Notes)
 	for _, n := range notes {
+		if len(nr.Notes) >= MaxReported {
+			break // every device's report together
+		}
 		if n.ID != "" && !have[n.ID] {
 			have[n.ID] = true
 			nr.Notes = append(nr.Notes, n)

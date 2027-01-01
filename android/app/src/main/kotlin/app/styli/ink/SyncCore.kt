@@ -623,6 +623,18 @@ class SyncCore(private val context: Context, private val root: File, private val
         c.atriumRevokeDevice(id)
     }.exceptionOrNull()?.message
 
+    /** Lets a device the notes folder brought ("pending" in [atriumDevicesJson]) sync. */
+    fun atriumTrustDevice(id: String): String? = runCatching {
+        val c = core ?: error("atrium is not running")
+        c.atriumTrustDevice(id)
+    }.exceptionOrNull()?.message
+
+    /** Puts back the AI addresses a device changed ("ai_undo" in [atriumDevicesJson] says what that does). */
+    fun atriumUndoAI(id: String): String? = runCatching {
+        val c = core ?: error("atrium is not running")
+        c.atriumUndoAI(id)
+    }.exceptionOrNull()?.message
+
     fun atriumUnrevokeDevice(id: String): String? = runCatching {
         val c = core ?: error("atrium is not running")
         c.atriumUnrevokeDevice(id)

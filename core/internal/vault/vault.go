@@ -229,6 +229,9 @@ func (v *Vault) ImportFile(p string, r io.Reader) (Group, error) {
 	if isMD(p) {
 		return Group{}, ErrBadPath
 	}
+	if WindowsShortcut(p) {
+		return Group{}, ErrShortcut
+	}
 	return v.create(p, r, nil, false)
 }
 
@@ -285,6 +288,9 @@ func (v *Vault) create(p string, r io.Reader, content []byte, isNote bool) (Grou
 func (v *Vault) AddFile(id, name string, r io.Reader) (Group, error) {
 	if isMD(name) {
 		return Group{}, ErrBadPath
+	}
+	if WindowsShortcut(name) {
+		return Group{}, ErrShortcut
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()

@@ -7,10 +7,12 @@
 // "held" or "error".
 // A held-back cleanup is one item however many jobs were held, because one
 // approval covers them all.
-export function attentionItems({ run, missing = [], failed = [], recovery = [], rollback = [] }) {
+export function attentionItems({ run, missing = [], failed = [], recovery = [], rollback = [], devices = [] }) {
   const items = missing.map((m) => ({ kind: "missing", id: m.id, paths: m.paths }));
   for (const f of failed) items.push({ kind: "failed", name: f.name, notePath: f.note_path || "", at: f.at, reason: f.reason });
   for (const c of recovery) items.push({ kind: "recovery", key: c.key, notePath: c.note_path || c.files[0] || "", why: c.why, from: c.from });
+  const waiting = devices.filter((d) => d.pending);
+  if (waiting.length) items.unshift({ kind: "devices", names: waiting.map((d) => d.name || "Unnamed device") });
   const asking = rollback.filter((r) => !r.chosen);
   const following = rollback.filter((r) => r.chosen).map((r) => r.device);
   if (asking.length) items.unshift({ kind: "rollback", lines: asking.map(rollbackLine), following });

@@ -227,6 +227,9 @@ func (c *Core) AtriumDevicesJSON() string {
 		Name     string `json:"name"`
 		LastSeen string `json:"last_seen,omitempty"`
 		Revoked  bool   `json:"revoked"`
+		Pending  bool   `json:"pending,omitempty"` // came with the folder; can't sync until AtriumTrustDevice
+		// AIUndo is what undoing this device's changes to the AI's addresses would do, "" for nothing (AtriumUndoAI).
+		AIUndo string `json:"ai_undo,omitempty"`
 	}
 	list := h.Devices.List()
 	out := make([]item, 0, len(list))
@@ -235,7 +238,16 @@ func (c *Core) AtriumDevicesJSON() string {
 		if !d.LastSeen.IsZero() {
 			ls = d.LastSeen.UTC().Format(time.RFC3339)
 		}
-		out = append(out, item{ID: d.ID, Name: d.Name, LastSeen: ls, Revoked: d.RevokedAt != nil})
+		it := item{ID: d.ID, Name: d.Name, LastSeen: ls, Revoked: d.RevokedAt != nil, Pending: d.Pending}
+		if back, err := c.set.AIUndo(d.ID, func(id string) bool { return !h.Devices.Trusted(id) }); err == nil {
+			for i, b := range back {
+				if i > 0 {
+					it.AIUndo += ", and "
+				}
+				it.AIUndo += b.BackText()
+			}
+		}
+		out = append(out, it)
 	}
 	b, _ := json.Marshal(map[string]any{"devices": out})
 	return string(b)
@@ -250,6 +262,29 @@ func (c *Core) AtriumRevokeDevice(id string) error {
 		return errors.New("atrium is not running")
 	}
 	return h.Devices.Revoke(id)
+}
+
+// AtriumTrustDevice lets a device the notes folder brought sync. Saying no to it is AtriumRevokeDevice.
+func (c *Core) AtriumTrustDevice(id string) error {
+	c.mu.Lock()
+	h := c.atrium
+	c.mu.Unlock()
+	if h == nil || h.Devices == nil {
+		return errors.New("atrium is not running")
+	}
+	return h.Devices.Accept(id)
+}
+
+// AtriumUndoAI puts back the AI addresses a device changed, offered when it is revoked.
+func (c *Core) AtriumUndoAI(id string) error {
+	c.mu.Lock()
+	h := c.atrium
+	c.mu.Unlock()
+	if h == nil || h.Devices == nil {
+		return errors.New("atrium is not running")
+	}
+	_, err := c.set.UndoAI(id, func(id string) bool { return !h.Devices.Trusted(id) })
+	return err
 }
 
 // AtriumUnrevokeDevice unrevokes a device by ID.

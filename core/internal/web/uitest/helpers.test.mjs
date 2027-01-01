@@ -224,6 +224,7 @@ test("parseRoute reads the history route", () => {
 });
 
 import { attentionItems, describeOffset, describeJob, describeTimeCheck, baseName, recoveryWhy } from "../ui/static/js/attention.js";
+import { folderDevices } from "../ui/static/js/pairingtext.js";
 
 const job = (o = {}) => ({ deleted: 0, would_delete: 0, total: 0, held_back: false, ...o });
 const run = (o = {}) => ({ time_check: "off", clock_offset_seconds: 0, history: job(), trash: job(), needs_attention: false, ...o });
@@ -1061,4 +1062,11 @@ test("chosen pages keep the notebook's order, and a second click unticks a page"
   assert.equal(chosenText(0), "Click the pages to export");
   assert.equal(chosenText(1), "1 page chosen");
   assert.equal(chosenText(3), "3 pages chosen");
+});
+
+test("attentionItems asks about devices the notes folder brought", () => {
+  const items = attentionItems({ devices: [{ name: "Tablet" }, { name: "Old phone", pending: true }, { pending: true }] });
+  assert.deepEqual(items, [{ kind: "devices", names: ["Old phone", "Unnamed device"] }]);
+  assert.match(folderDevices(1), /brought a paired device .+ until you trust it/);
+  assert.match(folderDevices(2), /brought 2 paired devices .+ until you trust them/);
 });

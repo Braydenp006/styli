@@ -247,7 +247,9 @@ func (s *server) hello(w http.ResponseWriter, r *http.Request) {
 			out["handover"] = i
 			if i.Statement != nil {
 				// This device now knows where the atrium went.
-				s.Handover.Followed(DeviceID(r.Context()))
+				if id := DeviceID(r.Context()); s.paired(id) {
+					s.Handover.Followed(id)
+				}
 			}
 		}
 	}
@@ -642,6 +644,13 @@ func (s *server) recovery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if many, err := s.tooManyOfOne(DeviceID(r.Context()), id); err != nil {
+		s.failErr(w, err)
+		return
+	} else if many {
+		busy(w)
+		return
+	}
 	if r.URL.Query().Has("replaced") {
 		if err := s.Vault.AddReplaced(id, want, DeviceID(r.Context())); err != nil {
 			s.failErr(w, err)
@@ -703,6 +712,8 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusUnprocessableEntity, "hash_mismatch", "the content does not match its hash")
 	case errors.Is(err, vault.ErrNotPortable):
 		fail(w, http.StatusBadRequest, "not_portable", "This note's name can't be used on Windows")
+	case errors.Is(err, vault.ErrShortcut):
+		fail(w, http.StatusBadRequest, "shortcut", "Styli doesn't sync Windows shortcut files")
 	case errors.Is(err, vault.ErrBadPath), errors.Is(err, vault.ErrBadGroup):
 		fail(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, errBusy):

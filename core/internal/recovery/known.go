@@ -135,6 +135,9 @@ func Revoked(list []KnownDevice, id string) bool {
 func FromDevices(list []devices.Device) []KnownDevice {
 	out := make([]KnownDevice, 0, len(list))
 	for _, d := range list {
+		if d.Pending {
+			continue // not trusted here, so the devices must not trust what it signs
+		}
 		out = append(out, KnownDevice{ID: d.ID, Name: d.Name, Revoked: d.RevokedAt != nil, Admin: d.Admin && d.RevokedAt == nil})
 	}
 	return out

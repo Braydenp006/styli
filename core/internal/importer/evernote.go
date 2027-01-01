@@ -17,6 +17,8 @@ import (
 	"unicode"
 
 	"golang.org/x/net/html"
+
+	"styli/core/internal/vault"
 )
 
 // Evernote: one .enex file holds a whole export as XML, each note a title,
@@ -270,6 +272,10 @@ func (e *enex) resources(n *enexNote) map[string]enexFile {
 		name = strings.ReplaceAll(name, "\\", "-")
 		if name == "" {
 			name = hash + exExt(res.Mime)
+		}
+		if vault.WindowsShortcut(name) {
+			e.skip("Windows shortcut file", 1)
+			continue
 		}
 		file := uniqueName(e.resNames, portable(name))
 		e.fsys["_resources/"+file] = &fstest.MapFile{Data: data}

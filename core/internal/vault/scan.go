@@ -245,7 +245,7 @@ func (v *Vault) Rescan() (changes []Change, pending bool, err error) {
 		changes = append(changes, Change{changed[i], groups[i].ID})
 	}
 	for _, c := range cands {
-		if s.used[c.rel] {
+		if s.used[c.rel] || WindowsShortcut(c.rel) {
 			continue
 		}
 		g := Group{ID: newID(), Files: []File{}}

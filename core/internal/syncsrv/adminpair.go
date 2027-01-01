@@ -49,6 +49,9 @@ func (s *server) pairAdmin(h func(w http.ResponseWriter, r *http.Request, id str
 }
 
 func (s *server) deviceName(id string) string {
+	if s.Devices == nil {
+		return "a device"
+	}
 	for _, d := range s.Devices.List() {
 		if d.ID == id {
 			return d.Name

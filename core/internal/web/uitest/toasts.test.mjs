@@ -24,7 +24,7 @@ test("selectNewEvents shows nothing before the first look has a time to go by", 
   assert.deepEqual(selectNewEvents(null, T1), []);
 });
 
-test("selectNewEvents keeps only the four toasting kinds", () => {
+test("selectNewEvents keeps only the toasting kinds", () => {
   const feed = [ev(T3, "ai", "read"), ev(T3, "maid", "cleaned"), ev(T2, "browser", "signed in"), ev(T2, "device", "paired"), ev(T1, "failed", "older")];
   assert.deepEqual(selectNewEvents(feed, T1), [ev(T3, "ai", "read")]);
 });
@@ -61,7 +61,7 @@ test("toastDurationMs gives conflicts and failed changes longer to be read", () 
 });
 
 test("the kind labels are the ones the stack shows", () => {
-  assert.deepEqual(KIND_LABELS, { ai: "AI reading", conflict: "Conflict", failed: "Failed change", rollback: "Rollback" });
+  assert.deepEqual(KIND_LABELS, { ai: "AI reading", conflict: "Conflict", failed: "Failed change", rollback: "Rollback", aiaddress: "AI address" });
 });
 
 test("pollDue lets the first look through and holds back looks that come too close together", () => {

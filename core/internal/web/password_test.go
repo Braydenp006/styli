@@ -22,7 +22,7 @@ func (e *tenv) setPassword(t *testing.T) {
 }
 
 // A trusted browser that signed out (or whose session ran out) signs back in
-// with the password, on the cookie it already has.
+// with the password, which gives it a new cookie: one copied before stops working.
 func TestSignBackInWithThePassword(t *testing.T) {
 	e := newEnv(t)
 	if m := e.call(t, "GET", "/api/session", nil, 200); m["password_set"] != false {
@@ -58,10 +58,13 @@ func TestSignBackInWithThePassword(t *testing.T) {
 	}
 	resp, m = e.as(t, e.cookie, "POST", "/api/signin", map[string]string{"password": testPassword})
 	c := sessionFrom(t, resp)
-	if resp.StatusCode != 200 || c == nil || c.Value != e.cookie || c.MaxAge != int(browsers.KnownLife.Seconds()) || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
+	if resp.StatusCode != 200 || c == nil || c.Value == e.cookie || c.MaxAge != int(browsers.KnownLife.Seconds()) || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("right password: %d %v %+v", resp.StatusCode, m, c)
 	}
-	if resp, _ := e.as(t, e.cookie, "GET", "/api/notes", nil); resp.StatusCode != 200 {
+	if resp, _ := e.as(t, e.cookie, "GET", "/api/notes", nil); resp.StatusCode != 401 {
+		t.Fatalf("notes with the cookie from before signing in: %d", resp.StatusCode)
+	}
+	if resp, _ := e.as(t, c.Value, "GET", "/api/notes", nil); resp.StatusCode != 200 {
 		t.Fatalf("notes after signing back in: %d", resp.StatusCode)
 	}
 }
@@ -185,13 +188,23 @@ func TestAdminStepsAskForThePassword(t *testing.T) {
 		{"POST", "/api/pairing"},
 		{"POST", "/api/devices/x/revoke"},
 		{"POST", "/api/browsers/x/remove"},
+		{"POST", "/api/handover"},
+		{"POST", "/api/sync/follow"},
+		{"POST", "/api/sync/recover-here"},
+		{"POST", "/api/rollback"},
+		{"POST", "/api/maid/run"},
+		{"POST", "/api/trash/x/delete-forever"},
+		{"POST", "/api/recovery/x/delete-forever"},
 	}
 	for _, a := range admin {
 		if resp, m := e.as(t, other, a.method, a.path, map[string]any{}); resp.StatusCode != 403 || m["code"] != "confirm_password" {
 			t.Fatalf("%s %s without the password: %d %v", a.method, a.path, resp.StatusCode, m)
 		}
 	}
-	// Reading and ordinary note work is not asked.
+	// Reading and ordinary note work is not asked, nor is stopping a move.
+	if _, m := e.as(t, other, "POST", "/api/handover/cancel", nil); m["code"] == "confirm_password" {
+		t.Fatal("stopping a move asked for the password")
+	}
 	if resp, _ := e.as(t, other, "GET", "/api/settings", nil); resp.StatusCode != 200 {
 		t.Fatal("reading settings asked for the password")
 	}
@@ -214,10 +227,11 @@ func TestAdminStepsAskForThePassword(t *testing.T) {
 	// Signing back in with the password counts as giving it.
 	browsers.ConfirmFor = was
 	e.as(t, other, "POST", "/api/signout", nil)
-	if resp, m := e.as(t, other, "POST", "/api/signin", map[string]string{"password": testPassword}); resp.StatusCode != 200 {
+	resp, m := e.as(t, other, "POST", "/api/signin", map[string]string{"password": testPassword})
+	if resp.StatusCode != 200 {
 		t.Fatalf("sign in: %d %v", resp.StatusCode, m)
 	}
-	if resp, _ := e.as(t, other, "POST", "/api/browsers/links", nil); resp.StatusCode != 201 {
+	if resp, _ := e.as(t, sessionFrom(t, resp).Value, "POST", "/api/browsers/links", nil); resp.StatusCode != 201 {
 		t.Fatalf("after signing in with the password: %d", resp.StatusCode)
 	}
 }

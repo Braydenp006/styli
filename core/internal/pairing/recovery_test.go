@@ -196,6 +196,14 @@ func TestVouchChecksTheStatement(t *testing.T) {
 	if _, err := a.pair.Vouch(tablet.ID, wrong, nil); err == nil || !state.Pending() {
 		t.Fatal("a statement about another atrium was taken")
 	}
+
+	// One dated days ahead would be refused by every other device, and an atrium is confirmed only once.
+	a.pair.Open()
+	pairing.ForTest(a.pair, tablet.ID, "Tablet")
+	ahead, _ := recovery.Sign(tablet, recovery.Body{Kind: recovery.KindRecovery, Atrium: a.key.ID, ByName: "Tablet", At: time.Now().Add(72 * time.Hour)})
+	if _, err := a.pair.Vouch(tablet.ID, ahead, nil); !errors.Is(err, pairing.ErrClock) || !state.Pending() {
+		t.Fatalf("a statement dated three days ahead: %v", err)
+	}
 }
 
 // A device without "Can pair new devices" is told at once to use one that has

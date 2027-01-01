@@ -40,7 +40,7 @@ func TestGroupEventsAndFormat(t *testing.T) {
 }
 
 func TestKindDefaults(t *testing.T) {
-	wantOn := map[string]bool{"conflict": true, "failed": true, "rollback": true}
+	wantOn := map[string]bool{"conflict": true, "failed": true, "rollback": true, "aiaddress": true}
 	for _, k := range Kinds {
 		if k.On != wantOn[k.ID] {
 			t.Errorf("kind %s: On=%v, want %v", k.ID, k.On, wantOn[k.ID])

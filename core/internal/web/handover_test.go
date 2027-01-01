@@ -1,8 +1,12 @@
 package web
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"styli/core/internal/devices"
 	"styli/core/internal/handover"
@@ -56,5 +60,31 @@ func TestRecoverHereIsOnlyOffered(t *testing.T) {
 	e.call(t, "POST", "/api/sync/recover-here", nil, 204)
 	if asked != 1 {
 		t.Fatalf("asked %d times", asked)
+	}
+}
+
+// On the computer the atrium moves to, only its own window answers, and only for the move it was shown.
+func TestTheWindowAnswersAMoveHere(t *testing.T) {
+	c := &handover.Copier{Dir: t.TempDir()}
+	i := handover.Info{Phase: handover.Moving, Since: time.Now().UTC(), From: "Home server"}
+	c.Asked("a", i)
+	answer := func(d Deps, origin string, since time.Time) int {
+		b, _ := json.Marshal(map[string]any{"yes": true, "since": since})
+		r := httptest.NewRequest(http.MethodPost, origin+"/api/handover/answer", strings.NewReader(string(b)))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		New(d).ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := answer(Deps{Addr: "127.0.0.1:7878", HandoverCopy: c}, "http://127.0.0.1:7878", i.Since); code != 404 && code != 405 {
+		t.Fatalf("a browser answered: %d", code)
+	}
+	win := Deps{Window: "wails://wails", HandoverCopy: c}
+	if code := answer(win, "wails://wails", i.Since.Add(-time.Hour)); code != 409 || c.Asked("a", i) {
+		t.Fatalf("an answer to an older move: %d", code)
+	}
+	if code := answer(win, "wails://wails", i.Since); code != 200 || !c.Asked("a", i) {
+		t.Fatalf("the window's yes: %d", code)
 	}
 }

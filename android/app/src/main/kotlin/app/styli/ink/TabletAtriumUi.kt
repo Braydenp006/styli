@@ -101,6 +101,8 @@ internal fun TabletAtriumPanel(sync: SyncCore, onStopped: () -> Unit) {
     var pairStatus by remember { mutableStateOf<JSONObject?>(null) }
     var devices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var askStop by remember { mutableStateOf(false) }
+    var trusting by remember { mutableStateOf<JSONObject?>(null) } // a device the notes folder brought
+    var removing by remember { mutableStateOf<JSONObject?>(null) } // a device that changed the AI's address: undo that too?
 
     fun reloadDevices() {
         scope.launch {
@@ -109,6 +111,36 @@ internal fun TabletAtriumPanel(sync: SyncCore, onStopped: () -> Unit) {
             }
             devices = List(arr.length()) { i -> arr.getJSONObject(i) }
         }
+    }
+
+    fun change(vararg steps: () -> String?) {
+        scope.launch {
+            val err = withContext(Dispatchers.IO) { steps.firstNotNullOfOrNull { it() } }
+            if (err != null) Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+            reloadDevices()
+        }
+    }
+
+    trusting?.let { d ->
+        val id = d.optString("id")
+        AlertDialog(
+            onDismissRequest = { trusting = null },
+            title = { Text("Trust “${d.optString("name").ifBlank { id.take(8) }}”?") },
+            text = { Text("It gets to read and change every note here. Only trust a device that is yours and still with you. If you don't know it, or you removed it before, don't trust it.") },
+            confirmButton = { Button({ trusting = null; change({ sync.atriumTrustDevice(id) }) }) { Text("Trust it") } },
+            dismissButton = { TextButton({ trusting = null }) { Text("Cancel") } },
+        )
+    }
+
+    removing?.let { d ->
+        val id = d.optString("id")
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove “${d.optString("name").ifBlank { id.take(8) }}”?") },
+            text = { Text("It changed where the AI reads your notes. Undoing that would ${d.optString("ai_undo")}.") },
+            confirmButton = { Button({ removing = null; change({ sync.atriumRevokeDevice(id) }, { sync.atriumUndoAI(id) }) }) { Text("Remove and undo") } },
+            dismissButton = { TextButton({ removing = null; change({ sync.atriumRevokeDevice(id) }) }) { Text("Only remove") } },
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -223,7 +255,9 @@ internal fun TabletAtriumPanel(sync: SyncCore, onStopped: () -> Unit) {
                 val id = d.optString("id")
                 val name = d.optString("name").ifBlank { id.take(8) }
                 val revoked = d.optBoolean("revoked")
+                val pending = d.optBoolean("pending")
                 val seen = d.optString("last_seen")
+                val aiUndo = d.optString("ai_undo")
                 Row(
                     Modifier.fillMaxWidth().stySoft(StyShapes.Md).padding(StySize.space3),
                     verticalAlignment = Alignment.CenterVertically,
@@ -232,16 +266,18 @@ internal fun TabletAtriumPanel(sync: SyncCore, onStopped: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(if (revoked) "$name (removed)" else name, color = if (revoked) sty.inkMuted else sty.ink, style = MaterialTheme.typography.titleSmall)
                         if (seen.isNotEmpty()) Note("Last seen ${relativeTimeText(seen)}")
+                        if (pending) Note("Came with this folder. It can't sync unless you trust it.")
+                        if (aiUndo.isNotEmpty()) Note("It changed where the AI reads your notes.")
+                        if (aiUndo.isNotEmpty() && revoked) TextButton({ change({ sync.atriumUndoAI(id) }) }) { Text("Undo its AI change") }
                     }
+                    if (pending) Button({ trusting = d }) { Text("Trust…") }
                     OutlinedButton({
-                        scope.launch {
-                            val err = withContext(Dispatchers.IO) {
-                                if (revoked) sync.atriumUnrevokeDevice(id) else sync.atriumRevokeDevice(id)
-                            }
-                            if (err != null) Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                            reloadDevices()
+                        when {
+                            revoked -> change({ sync.atriumUnrevokeDevice(id) })
+                            aiUndo.isNotEmpty() -> removing = d
+                            else -> change({ sync.atriumRevokeDevice(id) })
                         }
-                    }) { Text(if (revoked) "Restore" else "Remove") }
+                    }) { Text(if (revoked) "Restore" else if (pending) "Don't trust" else "Remove") }
                 }
             }
         }

@@ -21,6 +21,7 @@ const (
 	ManifestPath = "/handover/v1/manifest" // GET: every file, with its hash
 	FilePath     = "/handover/v1/file"     // GET ?path=: one file of the manifest
 	DonePath     = "/handover/v1/done"     // POST {digest, addrs}: sign the statement
+	DeclinePath  = "/handover/v1/decline"  // POST: the person at the new machine said no
 )
 
 // CanHostHeader is sent by a device that can be an atrium (desktop and command

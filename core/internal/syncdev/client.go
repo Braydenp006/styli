@@ -188,14 +188,34 @@ func (c *client) send(ctx context.Context, addr, method, path string, body io.Re
 	return res, true, nil
 }
 
+// The most an answer from the atrium may hold, so a broken or hostile one can't use up a device's memory. One group is
+// at most what syncsrv takes in a commit (syncsrv.MaxBody), with its version numbers; a page is many of them.
+var (
+	maxPage  int64 = 256 << 20
+	maxGroup int64 = 4 * syncsrv.MaxBody
+)
+
+// decode reads a JSON answer of at most max bytes.
+func decode(r io.Reader, max int64, dst any) error {
+	lr := &io.LimitedReader{R: r, N: max}
+	err := json.NewDecoder(lr).Decode(dst)
+	if err != nil && lr.N <= 0 {
+		err = fmt.Errorf("it is over %d MB", max>>20)
+	}
+	if err != nil {
+		return fmt.Errorf("sync: bad answer from the atrium: %w", err)
+	}
+	return nil
+}
+
 func (c *client) getJSON(ctx context.Context, path string, dst any) (string, error) {
 	res, err := c.do(ctx, http.MethodGet, path, nil, 0)
 	if err != nil {
 		return "", err
 	}
 	defer res.Body.Close()
-	if err := json.NewDecoder(res.Body).Decode(dst); err != nil {
-		return "", fmt.Errorf("sync: bad answer from the atrium: %w", err)
+	if err := decode(res.Body, maxPage, dst); err != nil {
+		return "", err
 	}
 	return res.Header.Get("Styli-Epoch"), nil
 }
@@ -381,8 +401,8 @@ func (c *client) deleteGroup(ctx context.Context, id string, base uint64) (syncs
 	}
 	defer res.Body.Close()
 	var out syncsrv.Group
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return syncsrv.Group{}, fmt.Errorf("sync: bad answer from the atrium: %w", err)
+	if err := decode(res.Body, maxGroup, &out); err != nil {
+		return syncsrv.Group{}, err
 	}
 	return out, nil
 }
@@ -404,8 +424,8 @@ func (c *client) recovery(ctx context.Context, id string, g vault.Group) (uint64
 	var out struct {
 		DeletedRev uint64 `json:"deleted_rev"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return 0, fmt.Errorf("sync: bad answer from the atrium: %w", err)
+	if err := decode(res.Body, maxGroup, &out); err != nil {
+		return 0, err
 	}
 	return out.DeletedRev, nil
 }
@@ -442,8 +462,8 @@ func (c *client) commit(ctx context.Context, id string, base uint64, g vault.Gro
 	}
 	defer res.Body.Close()
 	var out syncsrv.Group
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return syncsrv.Group{}, fmt.Errorf("sync: bad answer from the atrium: %w", err)
+	if err := decode(res.Body, maxGroup, &out); err != nil {
+		return syncsrv.Group{}, err
 	}
 	return out, nil
 }

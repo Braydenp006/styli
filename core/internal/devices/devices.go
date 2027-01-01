@@ -44,6 +44,9 @@ type Device struct {
 	// Admin is "Can pair new devices": the device may run the atrium's side of a pairing over sync. Only the atrium
 	// sets it; revoking turns it off.
 	Admin bool `json:"admin,omitempty"`
+	// Pending: the folder brought this device and the person has not said whether to trust it, so it can't sync (see
+	// known.go). Worked out when the list is opened, never read from it.
+	Pending bool `json:"pending,omitempty"`
 }
 
 type file struct {
@@ -53,9 +56,10 @@ type file struct {
 
 // List is the paired devices. Safe for concurrent use.
 type List struct {
-	path string
-	mu   sync.Mutex
-	devs map[string]*Device
+	path      string
+	knownPath string // this machine's record of who it trusts (known.go); "" keeps none
+	mu        sync.Mutex
+	devs      map[string]*Device
 	// saved is when each device's last-seen time was last written.
 	saved map[string]time.Time
 	// OnRevoke, if set, is called after a device is revoked, so its open
@@ -87,6 +91,7 @@ func Open(vaultRoot string) (*List, error) {
 		if !idRe.MatchString(d.ID) {
 			return nil, fmt.Errorf("devices: %s is damaged: bad ID %q", l.path, d.ID)
 		}
+		d.Pending = false
 		l.devs[d.ID] = &d
 		l.saved[d.ID] = d.LastSeen
 	}
@@ -105,12 +110,16 @@ func (l *List) AddAs(id, name string, admin bool) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.devs[id]; ok {
+	old, ok := l.devs[id]
+	if ok && !old.Pending { // one the folder brought may pair here like any new device
 		return ErrExists
 	}
 	l.devs[id] = &Device{ID: id, Name: name, PairedAt: time.Now().UTC(), Admin: admin}
 	if err := l.save(); err != nil {
 		delete(l.devs, id)
+		if ok {
+			l.devs[id] = old
+		}
 		return err
 	}
 	return nil
@@ -147,6 +156,11 @@ func (l *List) Merge(list []Device) error {
 				revoked = append(revoked, n.ID)
 			}
 			continue
+		}
+		if in.RevokedAt == nil && d.Pending { // vouched for by the device that confirmed this atrium
+			was[in.ID] = *d
+			d.Pending, d.Admin = false, false
+			changed = true
 		}
 		if in.RevokedAt != nil && d.RevokedAt == nil {
 			was[in.ID] = *d
@@ -187,14 +201,14 @@ func (l *List) Revoke(id string) error {
 		return ErrNotFound
 	}
 	if d.RevokedAt == nil || d.Admin {
-		was, wasAdmin := d.RevokedAt, d.Admin
+		was, wasAdmin, wasPending := d.RevokedAt, d.Admin, d.Pending
 		if d.RevokedAt == nil {
 			now := time.Now().UTC()
 			d.RevokedAt = &now
 		}
-		d.Admin = false // restoring the device doesn't give it back
+		d.Admin, d.Pending = false, false // restoring the device doesn't give the switch back
 		if err := l.save(); err != nil {
-			d.RevokedAt, d.Admin = was, wasAdmin
+			d.RevokedAt, d.Admin, d.Pending = was, wasAdmin, wasPending
 			l.mu.Unlock()
 			return err
 		}
@@ -237,7 +251,7 @@ func (l *List) SetAdmin(id string, on bool) error {
 	if !ok {
 		return ErrNotFound
 	}
-	if on && d.RevokedAt != nil {
+	if on && (d.RevokedAt != nil || d.Pending) {
 		return ErrRevoked
 	}
 	if d.Admin == on {
@@ -256,7 +270,7 @@ func (l *List) Admin(id string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	d, ok := l.devs[id]
-	return ok && d.RevokedAt == nil && d.Admin
+	return ok && d.RevokedAt == nil && !d.Pending && d.Admin
 }
 
 // Empty reports whether no device was ever paired (revoked ones count as paired).
@@ -266,12 +280,12 @@ func (l *List) Empty() bool {
 	return len(l.devs) == 0
 }
 
-// Trusted reports whether a device may sync: paired and not revoked.
+// Trusted reports whether a device may sync: paired, not revoked, and not waiting for a yes (Pending).
 func (l *List) Trusted(id string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	d, ok := l.devs[id]
-	return ok && d.RevokedAt == nil
+	return ok && d.RevokedAt == nil && !d.Pending
 }
 
 // ReturnAfter is how long a device must have been quiet for Seen to say it has
@@ -319,7 +333,15 @@ func (l *List) sorted() []Device {
 }
 
 func (l *List) save() error {
-	b, err := json.MarshalIndent(file{fileVersion, l.sorted()}, "", "  ")
+	// This machine's record goes first: if the list then can't be written, the worst is being asked about a device again.
+	if err := l.remember(); err != nil {
+		return err
+	}
+	list := l.sorted()
+	for i := range list {
+		list[i].Pending = false
+	}
+	b, err := json.MarshalIndent(file{fileVersion, list}, "", "  ")
 	if err != nil {
 		return err
 	}

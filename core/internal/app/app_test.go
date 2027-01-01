@@ -387,6 +387,9 @@ func TestDeviceFindsTheAtriumOnTheNetwork(t *testing.T) {
 	if err := must(devices.Open(atriumDir)).Add(devKey.ID, "Laptop"); err != nil {
 		t.Fatal(err)
 	}
+	if err := devices.TrustAll(atriumDir, atriumCfg); err != nil { // as if paired here: one only in the folder waits for a yes
+		t.Fatal(err)
+	}
 	const dead = "127.0.0.1:1"
 	set := must(settings.Open(devDir, devCfg))
 	if err := set.SetAtrium(&settings.AtriumLink{ID: atriumKey.ID, Addr: dead, PairedAt: time.Now()}); err != nil {

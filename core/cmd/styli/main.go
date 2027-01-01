@@ -4,6 +4,7 @@
 //	styli join --vault DIR --atrium HOST[:PORT] [--name NAME] [--config DIR]
 //	styli pair --vault DIR [--config DIR]   (on the atrium's machine: pair a new device, no browser needed)
 //	styli pair --allow NAME                 (let a paired device pair new devices too)
+//	styli take-over --vault DIR             (agree that the atrium moves to this computer)
 //	styli ink dump FILE
 //	styli update [--check]                  (bring this program up to date from a signed release)
 //	styli version
@@ -22,12 +23,14 @@ import (
 
 	"styli/core/internal/app"
 	"styli/core/internal/ink"
+	"styli/core/internal/pdftext"
 )
 
 // Version is the build version; the Makefile can override it with -ldflags.
 var Version = "dev"
 
 func main() {
+	pdftext.Main()
 	// Windows starts a service without a terminal and expects it to report in
 	// before it serves anything.
 	if isService() {
@@ -38,7 +41,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli update [--check] | styli version")
+		fmt.Fprintln(stderr, "usage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli take-over --vault DIR | styli service install --vault DIR | styli update [--check] | styli version")
 		return 2
 	}
 	switch args[0] {
@@ -53,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return pairCmd(args[1:], stdin, stdout, stderr)
 	case "follow":
 		return follow(args[1:], stdin, stdout, stderr)
+	case "take-over":
+		return takeOver(args[1:], stdin, stdout, stderr)
 	case "ink":
 		return inkCmd(args[1:], stdout, stderr)
 	case "service":
@@ -60,7 +65,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "update":
 		return updateCmd(args[1:], stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli service install --vault DIR | styli update [--check] | styli version\n", args[0])
+	fmt.Fprintf(stderr, "unknown command %q\nusage: styli serve --vault DIR | styli pair --vault DIR | styli join --vault DIR --atrium HOST | styli follow --vault DIR | styli take-over --vault DIR | styli service install --vault DIR | styli update [--check] | styli version\n", args[0])
 	return 2
 }
 

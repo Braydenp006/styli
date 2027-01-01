@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"styli/core/internal/aiqueue"
 	"styli/core/internal/app"
 	"styli/core/internal/devicekey"
+	"styli/core/internal/devices"
 	"styli/core/internal/discovery"
 	"styli/core/internal/handover"
 	"styli/core/internal/localai"
@@ -118,6 +120,11 @@ func Open(vaultDir, configDir, deviceName string, log Logger, keeper NotebookKee
 		return nil, err
 	}
 	if err := set.ApplyTo(v); err != nil {
+		return nil, err
+	}
+	// Before the counter's copy, which marks this folder as one this device has run on.
+	_, ranErr := os.Stat(filepath.Join(configDir, "seq"))
+	if err := devices.Remember(vaultDir, configDir, ranErr == nil); err != nil {
 		return nil, err
 	}
 	if _, err := v.SetSeqMirror(filepath.Join(configDir, "seq")); err != nil {

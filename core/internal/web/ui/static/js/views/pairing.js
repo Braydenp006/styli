@@ -4,7 +4,7 @@
 import { startDone } from "../startcard.js";
 import { api, ApiError } from "../api.js";
 import { h, setChildren } from "../dom.js";
-import { describeAddresses, describePairing } from "../pairingtext.js";
+import { describeAddresses, describePairing, folderDevices } from "../pairingtext.js";
 import { openDialog } from "../dialogs.js";
 import { relativeTime } from "../time.js";
 import { showToast } from "../toast.js";
@@ -52,7 +52,9 @@ export function pairingCard() {
 
   function drawDevices(devices) {
     if (!devices.length) return setChildren(list);
-    setChildren(list, h("ul", { class: "device-rows", "aria-label": "Paired devices" }, devices.map((d) => {
+    const waiting = devices.filter((d) => d.pending).length;
+    setChildren(list, waiting ? h("div", { class: "banner" }, h("span", { class: "grow" }, folderDevices(waiting, ""))) : null,
+      h("ul", { class: "device-rows", "aria-label": "Paired devices" }, devices.map((d) => {
       const revoked = !!d.revoked_at;
       const name = d.name || "Unnamed device";
       return h("li", { class: "device-row" + (revoked ? " is-revoked" : "") },
@@ -60,12 +62,16 @@ export function pairingCard() {
           h("strong", {}, name), " ", h("code", { title: d.id }, d.id.slice(0, 8)),
           h("div", { class: "hint" }, revoked
             ? `Revoked ${relativeTime(d.revoked_at)}. It can't sync.`
+            : d.pending ? `Came with this folder, paired ${relativeTime(d.paired_at)}. It can't sync unless you trust it.`
             : `Paired ${relativeTime(d.paired_at)}. ${d.last_seen ? `Last seen ${relativeTime(d.last_seen)}.` : "Not seen yet."}`),
-          revoked ? null : toggle(!!d.admin, "Can pair new devices", (on) => change(d, "admin",
+          revoked && d.ai_undo ? h("div", { class: "hint" }, `The AI still uses an address it set. Undoing that would ${d.ai_undo.join(", and ")}.`) : null,
+          revoked || d.pending ? null : toggle(!!d.admin, "Can pair new devices", (on) => change(d, "admin",
             on ? `“${name}” can now pair new devices.` : `“${name}” can no longer pair new devices.`, { on }))),
         revoked
-          ? button("Restore access", "secondary", () => restore(d, name))
-          : button("Revoke", "danger", () => revoke(d, name)));
+          ? [d.ai_undo ? button("Undo its AI change", "primary", () => change(d, "ai-undo", "Put back.")) : null, button("Restore access", "secondary", () => restore(d, name))]
+          : d.pending
+            ? h("div", { class: "card-actions" }, button("Don't trust", "secondary", () => change(d, "revoke", `“${name}” can't sync.`)), button("Trust…", "primary", () => trust(d, name)))
+            : button("Revoke", "danger", () => revoke(d, name)));
     })));
   }
 
@@ -96,11 +102,25 @@ export function pairingCard() {
     return h("label", { class: "sty-toggle", for: id }, input, h("span", {}), label);
   }
 
+  const trust = (d, name) => openDialog({
+    title: `Trust “${name}”?`,
+    description: "It gets to read and change every note here. Only trust a device that is yours and still with you. If you don't know it, or you removed it before, don't trust it.",
+    submitLabel: "Trust it",
+    onSubmit: () => change(d, "trust", `“${name}” can sync now.`),
+  });
+
+  const undoField = (d) => h("label", { class: "sty-toggle" }, h("input", { type: "checkbox", name: "ai", checked: true }), h("span", {}),
+    `Also undo its change to the AI: ${d.ai_undo.join(", and ")}`);
+
   const revoke = (d, name) => openDialog({
     title: `Revoke “${name}”?`,
     description: "It stops syncing at once and can't sync with this atrium again unless you restore it here or pair it as a new device. Nothing is deleted: its notes stay on it and here.",
+    fields: d.ai_undo ? [undoField(d)] : [],
     submitLabel: "Revoke", danger: true,
-    onSubmit: () => change(d, "revoke", `Revoked “${name}”.`),
+    onSubmit: async (data) => {
+      await change(d, "revoke", `Revoked “${name}”.`);
+      if (data.get("ai")) await change(d, "ai-undo", `Revoked “${name}”, and put back the AI address it changed.`);
+    },
   });
 
   const restore = (d, name) => openDialog({

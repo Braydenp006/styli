@@ -245,15 +245,15 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/trash", s.listTrash)
 	mux.HandleFunc("GET /api/trash/{id}/text", s.trashText)
 	mux.HandleFunc("POST /api/trash/{id}/restore", s.restoreTrash)
-	mux.HandleFunc("POST /api/trash/{id}/delete-forever", s.deleteForever)
+	mux.HandleFunc("POST /api/trash/{id}/delete-forever", s.admin(s.deleteForever))
 	mux.HandleFunc("GET /api/recovery", s.listCandidates)
 	mux.HandleFunc("POST /api/recovery/{key}/restore", s.restoreCandidate)
-	mux.HandleFunc("POST /api/recovery/{key}/delete-forever", s.deleteCandidate)
+	mux.HandleFunc("POST /api/recovery/{key}/delete-forever", s.admin(s.deleteCandidate))
 
 	mux.HandleFunc("GET /api/missing", s.listMissing)
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/activity", s.listActivity)
-	mux.HandleFunc("POST /api/rollback", s.chooseRollback)
+	mux.HandleFunc("POST /api/rollback", s.admin(s.chooseRollback))
 	mux.HandleFunc("POST /api/sync/failed/{name}/dismiss", s.dismissFailedCommit)
 	mux.HandleFunc("GET /api/pairing", s.getPairing)
 	mux.HandleFunc("POST /api/pairing", s.admin(s.openPairing))
@@ -264,17 +264,22 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sync/recovery/close", s.closeRecoveryReport)
 	mux.HandleFunc("GET /api/sync/moved", s.movedAtrium)
 	mux.HandleFunc("POST /api/sync/moved", s.movedAtrium)
-	mux.HandleFunc("POST /api/sync/follow", s.followAtrium)
+	mux.HandleFunc("POST /api/sync/follow", s.admin(s.followAtrium))
 	mux.HandleFunc("GET /api/handover", s.handoverState)
-	mux.HandleFunc("POST /api/handover", s.beginHandover)
+	mux.HandleFunc("POST /api/handover", s.admin(s.beginHandover))
 	mux.HandleFunc("POST /api/handover/cancel", s.cancelHandover)
-	mux.HandleFunc("POST /api/sync/recover-here", s.recoverHere)
+	if s.Window != "" { // only someone at this computer may answer
+		mux.HandleFunc("POST /api/handover/answer", s.answerHandover)
+	}
+	mux.HandleFunc("POST /api/sync/recover-here", s.admin(s.recoverHere))
 	mux.HandleFunc("GET /api/devices", s.listDevices)
 	mux.HandleFunc("POST /api/devices/{id}/revoke", s.admin(s.revokeDevice))
 	mux.HandleFunc("POST /api/devices/{id}/unrevoke", s.admin(s.unrevokeDevice))
+	mux.HandleFunc("POST /api/devices/{id}/trust", s.admin(s.trustDevice))
+	mux.HandleFunc("POST /api/devices/{id}/ai-undo", s.admin(s.undoDeviceAI))
 	mux.HandleFunc("POST /api/devices/{id}/admin", s.admin(s.setDeviceAdmin))
 	mux.HandleFunc("GET /api/maid/preview", s.maidPreview)
-	mux.HandleFunc("POST /api/maid/run", s.maidRun)
+	mux.HandleFunc("POST /api/maid/run", s.admin(s.maidRun))
 
 	mux.HandleFunc("GET /api/session", s.getSession)
 	mux.HandleFunc("POST /api/join", s.join)
@@ -490,6 +495,8 @@ func (s *server) failErr(w http.ResponseWriter, err error) {
 		fail(w, http.StatusConflict, "exists", "Something with that name is already there.")
 	case errors.Is(err, vault.ErrNotPortable):
 		fail(w, http.StatusBadRequest, "bad_path", "Windows can't use this name. Avoid names like CON or NUL, the characters < > \" | ? *, and a dot or space at the end.")
+	case errors.Is(err, vault.ErrShortcut):
+		fail(w, http.StatusBadRequest, "bad_path", "Styli doesn't bring in Windows shortcut files.")
 	case errors.Is(err, vault.ErrBadPath):
 		fail(w, http.StatusBadRequest, "bad_path", "That name or folder isn't allowed. Avoid slashes, colons and a leading dot.")
 	case errors.Is(err, vault.ErrBadPolicy), errors.Is(err, settings.ErrInvalid):

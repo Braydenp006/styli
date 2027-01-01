@@ -71,11 +71,15 @@ var (
 	ErrOtherAtrium   = errors.New("recovery: the statement is about another atrium")
 	ErrNotAdmin      = errors.New("recovery: the statement was signed by a device that can't pair new devices")
 	ErrStale         = errors.New("recovery: the statement is older than this device's last sync with its atrium")
+	ErrFuture        = errors.New("recovery: the statement is dated more than a day from now; check the clock of the device that made it")
 )
 
 // Slack is how far before a device last reached its atrium a statement may
 // still be dated: clocks differ between devices, and Seen is kept hourly.
 const Slack = 2 * time.Hour
+
+// timeNow is the reader's clock; tests move it.
+var timeNow = time.Now
 
 // fresh says a statement made at at can be about the atrium this device
 // follows being gone: that atrium was not seen well after it. seen is zero for
@@ -83,6 +87,13 @@ const Slack = 2 * time.Hour
 func fresh(at, seen time.Time) bool {
 	return seen.IsZero() || !at.Before(seen.Add(-Slack))
 }
+
+// Ahead is how far in the future a recovery may be dated. One dated further would stay "fresh" long after the atrium
+// it is about was back, so it is refused; clocks a few hours out still work.
+const Ahead = 24 * time.Hour
+
+// Future says a statement made at at is dated too far ahead of now to be believed.
+func Future(at, now time.Time) bool { return at.After(now.Add(Ahead)) }
 
 // Sign makes a statement with the device key k. b.By is filled in from k.
 func Sign(k *devicekey.Key, b Body) (Statement, error) {
@@ -139,7 +150,7 @@ func Read(s Statement) (Body, error) {
 // a statement dated well before seen, when this device's atrium last answered
 // it, is not believed: the atrium was still there after it was made, so it is
 // an old one used again. Nothing expires: a device that hasn't synced since
-// believes it as before.
+// believes it as before. One dated more than a day ahead is refused (Ahead).
 func Verify(s Statement, atriumID string, known []KnownDevice, seen time.Time) (Body, error) {
 	b, err := Read(s)
 	if err != nil {
@@ -161,6 +172,8 @@ func Verify(s Statement, atriumID string, known []KnownDevice, seen time.Time) (
 		return Body{}, ErrNotAdmin
 	case !fresh(b.At, seen):
 		return Body{}, ErrStale
+	case Future(b.At, timeNow()):
+		return Body{}, ErrFuture
 	}
 	return b, nil
 }

@@ -9,17 +9,17 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/hashicorp/mdns v1.0.7
 	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa
-	github.com/miekg/dns v1.1.72
+	github.com/miekg/dns v1.1.75
 	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
-	github.com/yuin/goldmark v1.8.7
-	golang.org/x/crypto v0.59.0
-	golang.org/x/image v0.48.0
-	golang.org/x/net v0.63.0
+	github.com/yuin/goldmark v1.8.8
+	golang.org/x/crypto v0.61.0
+	golang.org/x/image v0.49.0
+	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	google.golang.org/protobuf v1.36.10
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 	rsc.io/qr v0.2.0
 )
 
@@ -39,7 +39,7 @@ require (
 	golang.org/x/mobile v0.0.0-20261117202452-47699113848a // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

@@ -96,7 +96,24 @@ func (v *Vault) AddCandidate(id string, want Group, device, why string) (Candida
 	} else if !errors.Is(err, ErrNotFound) {
 		return Candidate{}, err
 	}
+	if err := v.checkSentShortcuts(id, want); err != nil {
+		return Candidate{}, err
+	}
 	return v.addCandidate(id, want, device, why)
+}
+
+// checkSentShortcuts is checkShortcuts for a copy a device sent of note id, live here, in the trash or neither.
+func (v *Vault) checkSentShortcuts(id string, want Group) error {
+	cur, err := v.load(id)
+	if errors.Is(err, ErrNotFound) {
+		if t, terr := v.readTrash(id); terr == nil {
+			cur, err = t.Group, nil
+		}
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return checkShortcuts(cur, want)
 }
 
 func (v *Vault) addCandidate(id string, want Group, device, why string) (Candidate, error) {
@@ -246,6 +263,9 @@ func (v *Vault) AddReplaced(id string, want Group, device string) error {
 	defer v.mu.Unlock()
 	if !idRe.MatchString(id) {
 		return ErrBadGroup
+	}
+	if err := v.checkSentShortcuts(id, want); err != nil {
+		return err
 	}
 	_, err := v.addCandidate(id, want, device, Replaced)
 	return err

@@ -73,6 +73,7 @@ I suggest 1, with the rule reworded as above, since the relay never sees a note,
    | Failed change | On |
    | A pairing request is waiting on the atrium | On |
    | Atrium warnings (backup reminder, rollback, storage) | On |
+   | A device changed the AI's address | On |
    | AI reading finished | Off |
    | Cleanup, zombie files | Off |
 

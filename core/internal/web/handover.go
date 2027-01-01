@@ -44,6 +44,9 @@ func (s *server) handoverState(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.HandoverCopy != nil {
 			out["copy"] = s.HandoverCopy.Progress()
+			if out["here"] == true {
+				out["ask"], out["declined"] = s.HandoverCopy.Question()
+			}
 		}
 		writeJSON(w, http.StatusOK, out)
 	default:
@@ -60,7 +63,7 @@ func (s *server) atriumHandover() map[string]any {
 		seen := s.Handover.Hosts()
 		followed := s.Handover.Followers()
 		for _, d := range s.Devices.List() {
-			if d.RevokedAt != nil {
+			if d.RevokedAt != nil || d.Pending {
 				continue
 			}
 			if at, ok := seen[d.ID]; ok && time.Since(at) < HostSeen {
@@ -94,7 +97,7 @@ func (s *server) beginHandover(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "not_host", "That machine can't take over as the atrium. Open Styli on it and let it sync first.")
 		return
 	}
-	switch err := s.Handover.Begin(req.To, hosts[i].Name); {
+	switch err := s.Handover.Begin(req.To, hosts[i].Name, s.Settings.Hub().Name, s.browserName(r)); {
 	case errors.Is(err, handover.ErrBusy):
 		fail(w, http.StatusConflict, "busy", "The atrium is already moving.")
 		return
@@ -105,6 +108,47 @@ func (s *server) beginHandover(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Logf("handover: moving the atrium to %s", hosts[i].Name)
 	writeJSON(w, http.StatusOK, s.atriumHandover())
+}
+
+// browserName is what the browser asking is called; "" for the atrium's own window.
+func (s *server) browserName(r *http.Request) string {
+	if s.Browsers == nil || s.Window != "" {
+		return ""
+	}
+	for _, b := range s.browserList(r) {
+		if b.This {
+			return b.Name
+		}
+	}
+	return ""
+}
+
+// answerHandover is the person at this computer saying whether the atrium may move to it. Nothing is copied before a
+// yes (see handover.Copier). since names the move they were shown, so an answer never counts for another one.
+func (s *server) answerHandover(w http.ResponseWriter, r *http.Request) {
+	if s.HandoverCopy == nil {
+		fail(w, http.StatusNotFound, "not_device", "The atrium isn't moving to this computer.")
+		return
+	}
+	var req struct {
+		Yes   bool      `json:"yes"`
+		Since time.Time `json:"since"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		s.failErr(w, err)
+		return
+	}
+	q, _ := s.HandoverCopy.Question()
+	if q == nil || !q.Since.Equal(req.Since) {
+		fail(w, http.StatusConflict, "changed", "That move isn't waiting for an answer any more.")
+		return
+	}
+	if err := handover.Answer(s.HandoverCopy.Dir, *q, req.Yes); err != nil {
+		s.Logf("web: answering the move: %v", err)
+		fail(w, http.StatusInternalServerError, "internal", "Couldn't save that. Nothing changed. Try again.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *server) cancelHandover(w http.ResponseWriter, r *http.Request) {

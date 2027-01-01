@@ -177,7 +177,7 @@ func Clear(dir string) error {
 	if err := os.Remove(filepath.Join(dir, readyFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	for _, n := range []string{copyDir, manifestFile, statementFile} {
+	for _, n := range []string{copyDir, manifestFile, statementFile, askFile, answerFile} {
 		if err := os.RemoveAll(filepath.Join(dir, n)); err != nil {
 			return err
 		}

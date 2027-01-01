@@ -33,6 +33,10 @@ func Join(ctx context.Context, addr string, key *devicekey.Key, typedWords, name
 // already follows: it was not lost.
 var ErrSameAtrium = errors.New("pairing: this is the atrium this device already follows")
 
+// ErrClock means this device's clock is more than a day ahead of the new atrium's, so the confirmation it signs would be
+// refused everywhere (recovery.Ahead).
+var ErrClock = errors.New("pairing: this device's clock is more than a day ahead of the atrium's")
+
 // ConfirmAtrium confirms, from a device that followed the lost atrium, the new
 // atrium at addr that replaces it (see recovery). It is pairing's words and
 // emoji, then the device signs a statement that this is its atrium now and
@@ -230,6 +234,7 @@ var errorCodes = map[string]error{
 	"recovering":     ErrRecovering,
 	"not_recovering": ErrNotRecovering,
 	"busy":           ErrBusy,
+	"clock":          ErrClock,
 }
 
 func (p peer) call(ctx context.Context, method, path string, in, out any) error {

@@ -75,11 +75,12 @@ if (inSetup) {
   }
 }
 
-// Steps that change who can reach the atrium or how it works ask for its password, at most once every 10 minutes.
+// Steps that change who can reach the atrium or how it works, move it or delete for good ask for its password, at most
+// once every 10 minutes.
 function confirmPassword() {
   return openDialog({
     title: "Enter the atrium's password",
-    description: "Adding or removing browsers and devices, pairing and changing settings need the password. You won't be asked again for 10 minutes.",
+    description: "Pairing, changing settings, moving your atrium and deleting for good need the password. You won't be asked again for 10 minutes.",
     fields: [h("label", { class: "sty-field" }, "Password",
       h("input", { class: "sty-input", name: "password", type: "password", autocomplete: "current-password", required: true }))],
     submitLabel: "Continue",

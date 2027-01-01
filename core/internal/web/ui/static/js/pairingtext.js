@@ -66,3 +66,9 @@ export function wordsLine(reading, typed) {
   const asTyped = typed.toLowerCase().split(/[\s,.\-]+/).filter(Boolean).join(" ");
   return whole === asTyped ? { kind: "", text: "" } : { kind: "reads", text: `Reads as: ${whole}` };
 }
+
+// Devices the notes folder brought that this atrium doesn't know: a folder from someone else, or an old copy of this one.
+// where is how to get to them from here.
+export const folderDevices = (n, where = " in Settings, Devices") => n === 1
+  ? `This folder brought a paired device this atrium doesn't know. It can't sync until you trust it${where}.`
+  : `This folder brought ${n} paired devices this atrium doesn't know. They can't sync until you trust them${where}.`;

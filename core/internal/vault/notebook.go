@@ -460,6 +460,9 @@ func (v *Vault) filesOnDisk(g *Group) (map[string]fs.FileInfo, error) {
 		if !d.Type().IsRegular() || !inNotebook(name) {
 			return nil
 		}
+		if WindowsShortcut(name) && g.ID != "" && !slices.ContainsFunc(g.Files, func(f File) bool { return g.name(f) == name }) {
+			return nil // never synced (see checkShortcuts); it stays where it is
+		}
 		switch name {
 		case note:
 			name = NoteMD

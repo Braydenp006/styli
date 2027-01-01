@@ -258,7 +258,10 @@ func (o Options) log(f func(kind, text string)) func(kind, text string) {
 }
 
 // Close closes ai.db.
-func (q *Queue) Close() error { return q.db.Close() }
+func (q *Queue) Close() error {
+	q.dropPDF()
+	return q.db.Close()
+}
 
 // ai is the AI settings the queue goes by: Options.AI's, else the atrium's.
 func (q *Queue) ai() settings.AI {
@@ -491,6 +494,7 @@ func (q *Queue) trouble(err error) {
 
 // Run reads pages as they fall due, until ctx ends. It scans first, then again whenever the vault changes.
 func (q *Queue) Run(ctx context.Context) {
+	defer q.dropPDF()
 	for ctx.Err() == nil {
 		changed := q.v.Changed() // before scanning, so a change during it is not missed
 		if q.paused.Load() {
@@ -742,13 +746,6 @@ func isPDF(g vault.Group) bool {
 
 // pdfText is the printed text of one page of one of a notebook's PDFs (source 0 is source.pdf, n is source-(n+1).pdf).
 // A PDF that is missing, needs a password or cannot be read gives "", so the ink is still read; the feed says so once.
-// dropPDF lets go of the PDF pdfText keeps.
-func (q *Queue) dropPDF() {
-	q.pdfMu.Lock()
-	q.pdfKey, q.pdfDoc, q.pdfErr = "", nil, nil
-	q.pdfMu.Unlock()
-}
-
 // The last PDF opened is kept, by its version, so reading a long PDF page by page parses it once.
 func (q *Queue) pdfText(g vault.Group, source uint32, page int) (string, error) {
 	want := "source.pdf"
@@ -763,7 +760,7 @@ func (q *Queue) pdfText(g vault.Group, source uint32, page int) (string, error) 
 		defer q.pdfMu.Unlock()
 		key := g.ID + "/" + f.Version
 		if f.Version == "" || q.pdfKey != key {
-			q.pdfKey, q.pdfDoc, q.pdfErr = "", nil, nil
+			q.closePDF()
 			b, err := q.readFile(g.ID, i, maxPDF)
 			if err != nil && !errors.Is(err, vault.ErrTooLarge) {
 				return "", err // the vault could not be read: try again later
@@ -783,6 +780,19 @@ func (q *Queue) pdfText(g vault.Group, source uint32, page int) (string, error) 
 		return text, nil
 	}
 	return "", nil
+}
+
+// dropPDF lets go of the PDF pdfText keeps.
+func (q *Queue) dropPDF() {
+	q.pdfMu.Lock()
+	q.closePDF()
+	q.pdfMu.Unlock()
+}
+
+// closePDF is dropPDF with the lock held.
+func (q *Queue) closePDF() {
+	q.pdfDoc.Close()
+	q.pdfKey, q.pdfDoc, q.pdfErr = "", nil, nil
 }
 
 func (q *Queue) pdfTrouble(g vault.Group, err error) {

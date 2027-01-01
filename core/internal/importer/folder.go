@@ -696,6 +696,10 @@ func planTree(fsys fs.FS, rep *TreeReport, notebooks bool) ([]treeEntry, error) 
 			addSkip(rep.Skipped, "link or special file", 1)
 			return nil
 		}
+		if vault.WindowsShortcut(name) {
+			addSkip(rep.Skipped, "Windows shortcut file", 1)
+			return nil
+		}
 		if noteFileApp(name) == AppCollaNote {
 			addSkip(rep.Skipped, "CollaNote file", 1)
 			return nil

@@ -301,8 +301,7 @@ func (s *server) signin(w http.ResponseWriter, r *http.Request) {
 	if s.tooMany(w, r, now, "Too many tries that didn't work. Wait a minute, then try again.") {
 		return
 	}
-	secret := cookieSecret(r)
-	b, err := s.Browsers.SignIn(secret, req.Password)
+	b, secret, err := s.Browsers.SignIn(cookieSecret(r), req.Password)
 	if s.passwordErr(w, r, err, now) {
 		return
 	}
@@ -387,7 +386,7 @@ func (s *server) setPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // admin guards a step that changes who can reach the atrium or how it works (adding or removing a browser or device,
-// pairing, settings). With a password set, the browser must have given it within browsers.ConfirmFor (confirmPassword);
+// pairing, settings), moves or replaces the atrium, or deletes for good. With a password set, the browser must have given it within browsers.ConfirmFor (confirmPassword);
 // otherwise the answer is 403 "confirm_password" and the page asks for it, then tries again. The atrium's own window,
 // and a device's server, which keeps no browser list, need no password.
 func (s *server) admin(next http.HandlerFunc) http.HandlerFunc {

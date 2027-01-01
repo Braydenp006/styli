@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"styli/core/internal/activity"
 	"styli/core/internal/browsers"
 	"styli/core/internal/settings"
 )
@@ -108,9 +109,15 @@ func (s *server) settingsRoutes(mux *http.ServeMux) {
 			return
 		}
 		next.SignInPerAddress, next.DevicesNeedPassword = cur.SignInPerAddress, cur.DevicesNeedPassword // belt and braces
-		if err := s.Settings.SetHub(next); err != nil {
+		moved, err := s.Settings.SetHubBy(next, id)
+		if err != nil {
 			s.settingsErr(w, err)
 			return
+		}
+		for _, c := range moved { // said on every screen: new notes go to that address from now on
+			if c.To.Server != "" && s.Observe != nil {
+				s.Observe(activity.AIAddress, c.Text(s.deviceName(id))+" If that wasn't you, revoke that device under Settings, Devices.")
+			}
 		}
 		if err := s.Settings.ApplyTo(s.Vault); err != nil {
 			s.failErr(w, err)

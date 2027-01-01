@@ -37,6 +37,7 @@ import (
 	"styli/core/internal/crashlog"
 	"styli/core/internal/notesfolder"
 	"styli/core/internal/notify"
+	"styli/core/internal/pdftext"
 	"styli/core/internal/settings"
 	"styli/core/internal/update"
 	"styli/core/internal/web"
@@ -63,6 +64,7 @@ func windowOrigin() string {
 }
 
 func main() {
+	pdftext.Main()
 	log.SetFlags(0)
 	vault := flag.String("vault", "", "the notes folder (it must exist); without it, the one chosen on the first start")
 	hidden := flag.Bool("hidden", false, "start with the window hidden, if Styli keeps running with its window closed (opening at sign-in uses this)")

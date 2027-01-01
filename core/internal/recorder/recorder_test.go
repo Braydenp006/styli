@@ -335,7 +335,7 @@ func TestDownloadingAModelChecksItsChecksum(t *testing.T) {
 	}))
 	defer srv.Close()
 	old := Models
-	Models = []Model{{"t", "ggml-t.bin", int64(len(body)), "test"}}
+	Models = []Model{{"t", "ggml-t.bin", int64(len(body)), "test", ""}}
 	t.Cleanup(func() { Models = old })
 	g := newRig(t, false)
 	r := g.start(func(o *Options) { o.ModelBase = srv.URL + "/resolve/" })
@@ -357,6 +357,15 @@ func TestDownloadingAModelChecksItsChecksum(t *testing.T) {
 		t.Fatalf("a wrong model was kept: %+v", d)
 	}
 	hash = good
+	Models[0].SHA256 = strings.Repeat("1", 64) // Styli's own comes first: the site vouches for the file, and it is refused
+	if err := r.DownloadModel("t"); err != nil {
+		t.Fatal(err)
+	}
+	if d := wait(); !strings.Contains(d.Error, "checksum") || g.set.Device().SpeechModel != "" {
+		t.Fatalf("a model that isn't the one Styli knows was kept: %+v", d)
+	}
+	Models[0].SHA256 = good
+	hash = ""
 	if err := r.DownloadModel("t"); err != nil {
 		t.Fatal(err)
 	}

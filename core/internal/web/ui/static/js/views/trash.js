@@ -425,6 +425,11 @@ function emptyDialog() {
           await api.post(`/api/trash/${encodeURIComponent(t.id)}/delete-forever`);
         } catch (err) {
           if (err instanceof ApiError && err.code === "not_found") continue;
+          if (err instanceof ApiError && err.code === "confirm_password") { // no password given: stop, or it asks for each one
+            changed();
+            await load();
+            throw err;
+          }
           failed++;
           firstError ||= err instanceof ApiError ? err.message : "Something went wrong.";
         }

@@ -128,3 +128,25 @@ func TestGroupPortableChecksEveryName(t *testing.T) {
 		}
 	}
 }
+
+// One device can't pile up copies of one note; other notes still go in.
+func TestRecoveryCopiesOfOneNoteAreLimited(t *testing.T) {
+	e := setup(t)
+	limit(t, &NoteCandidates, 2)
+	a, _ := e.v.CreateNote("a.md", []byte("a"))
+	b, _ := e.v.CreateNote("b.md", []byte("b"))
+	e.v.Trash(a.ID)
+	e.v.Trash(b.ID)
+	post := func(id, text string) int {
+		body := fmt.Sprintf(`{"note":{"path":"a.md","version":%q},"files":[]}`, e.upload(t, text))
+		return e.do(t, "POST", "/sync/v1/groups/"+id+"/recovery", body, nil).StatusCode
+	}
+	for _, c := range []struct {
+		id, text string
+		want     int
+	}{{a.ID, "1", 200}, {a.ID, "2", 200}, {a.ID, "3", 503}, {b.ID, "1", 200}} {
+		if got := post(c.id, c.text); got != c.want {
+			t.Fatalf("%s %s: %d, want %d", c.id, c.text, got, c.want)
+		}
+	}
+}

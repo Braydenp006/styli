@@ -71,3 +71,18 @@ func TestRecoveryCopyOverTheLimitWaits(t *testing.T) {
 		t.Fatalf("candidates %+v", cs)
 	}
 }
+
+// An answer larger than a device takes is refused instead of read into memory.
+func TestAnswersAreLimited(t *testing.T) {
+	var out map[string]string
+	if err := decode(strings.NewReader(`{"a":"b"}`), 64, &out); err != nil || out["a"] != "b" {
+		t.Fatalf("a small answer: %v %v", err, out)
+	}
+	err := decode(strings.NewReader(`{"a":"`+strings.Repeat("x", 100)+`"}`), 64, &out)
+	if err == nil || !strings.Contains(err.Error(), "over") {
+		t.Fatalf("an answer over the limit: %v", err)
+	}
+	if err := decode(strings.NewReader("no"), 64, &out); err == nil || strings.Contains(err.Error(), "over") {
+		t.Fatalf("an answer that isn't JSON: %v", err)
+	}
+}

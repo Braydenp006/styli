@@ -13,8 +13,8 @@ const MAX_VISIBLE = 4;
 // the desktop window) then make one request, not one each.
 export const MIN_GAP_MS = 2000;
 
-export const KIND_LABELS = { ai: "AI reading", conflict: "Conflict", failed: "Failed change", rollback: "Rollback" };
-const TOAST_KINDS = new Set(["ai", "conflict", "failed", "rollback"]);
+export const KIND_LABELS = { ai: "AI reading", conflict: "Conflict", failed: "Failed change", rollback: "Rollback", aiaddress: "AI address" };
+const TOAST_KINDS = new Set(["ai", "conflict", "failed", "rollback", "aiaddress"]);
 
 // The time of the newest event in the feed, which is newest first.
 export function newestEventTime(events) {

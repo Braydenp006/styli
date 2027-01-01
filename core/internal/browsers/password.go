@@ -81,7 +81,7 @@ func (l *List) known(secret string, now time.Time) *Browser {
 	hash := hashOf(secret)
 	var br *Browser
 	for _, x := range l.bs {
-		if subtle.ConstantTimeCompare([]byte(x.SessionHash), []byte(hash)) == 1 {
+		if subtle.ConstantTimeCompare([]byte(x.SessionHash), []byte(hash))|subtle.ConstantTimeCompare([]byte(x.PrevHash), []byte(hash)) == 1 {
 			br = x
 		}
 	}
@@ -101,22 +101,27 @@ func knownUntil(br *Browser) time.Time {
 }
 
 // SignIn signs a known browser back in with the atrium's password and starts
-// a new session on the same cookie secret.
-func (l *List) SignIn(secret, password string) (Browser, error) {
+// a new session on a new cookie secret, which it returns: one copied before
+// stops working.
+func (l *List) SignIn(secret, password string) (Browser, string, error) {
 	l.mu.Lock()
 	br := l.known(secret, l.now())
 	hash := l.password
 	if br == nil || hash == "" {
 		l.mu.Unlock()
-		return Browser{}, ErrBadPassword
+		return Browser{}, "", ErrBadPassword
 	}
 	id := br.ID
 	if l.locked(id) {
 		l.mu.Unlock()
-		return Browser{}, ErrLocked
+		return Browser{}, "", ErrLocked
 	}
 	l.mu.Unlock()
 
+	fresh, freshHash, err := newSecret()
+	if err != nil {
+		return Browser{}, "", err
+	}
 	ok := verify(hash, password) // slow, so outside the lock
 
 	l.mu.Lock()
@@ -124,24 +129,25 @@ func (l *List) SignIn(secret, password string) (Browser, error) {
 	now := l.now()
 	br = l.bs[id]
 	if br == nil || l.password != hash { // removed, or the password changed meanwhile
-		return Browser{}, ErrBadPassword
+		return Browser{}, "", ErrBadPassword
 	}
 	if !ok {
 		l.failed(id)
-		return Browser{}, ErrBadPassword
+		return Browser{}, "", ErrBadPassword
 	}
 	delete(l.tries, id)
 	was := *br
+	br.PrevHash, br.SessionHash = hashOf(secret), freshHash
 	br.SessionExpires, br.KnownUntil, br.LastSeen = now.Add(SessionLife).UTC(), now.Add(KnownLife).UTC(), now.UTC()
 	if err := l.save(); err != nil {
 		*br = was
-		return Browser{}, err
+		return Browser{}, "", err
 	}
 	if l.confirmed == nil {
 		l.confirmed = map[string]time.Time{}
 	}
 	l.confirmed[id] = now // typed just now: it counts for admin steps too
-	return *br, nil
+	return *br, fresh, nil
 }
 
 // CheckPassword checks the atrium's password for id without signing anything

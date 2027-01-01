@@ -18,6 +18,7 @@ func (s *server) handoverRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+handover.ManifestPath, s.handoverManifest)
 	mux.HandleFunc("GET "+handover.FilePath, s.handoverFile)
 	mux.HandleFunc("POST "+handover.DonePath, s.handoverDone)
+	mux.HandleFunc("POST "+handover.DeclinePath, s.handoverDecline)
 }
 
 // frozen keeps a moving atrium as it is: while the atrium moves, a device may
@@ -30,7 +31,7 @@ func (s *server) frozen(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := DeviceID(r.Context())
-		if r.Header.Get(handover.CanHostHeader) == "1" && id != "" {
+		if r.Header.Get(handover.CanHostHeader) == "1" && s.paired(id) {
 			s.Handover.CanHost(id)
 		}
 		p := r.URL.Path
@@ -83,6 +84,23 @@ func (s *server) handoverStart(w http.ResponseWriter, r *http.Request) {
 	if err := s.HandoverSource.Start(DeviceID(r.Context())); err != nil {
 		s.handoverErr(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *server) handoverDecline(w http.ResponseWriter, r *http.Request) {
+	if s.HandoverSource == nil {
+		s.handoverErr(w, nil)
+		return
+	}
+	name := s.Handover.Info().ToName
+	if err := s.Handover.Decline(DeviceID(r.Context())); err != nil {
+		s.handoverErr(w, err)
+		return
+	}
+	s.Logf("handover: %s said no to becoming the atrium; the move is stopped", name)
+	if s.Observe != nil {
+		s.Observe("device", "“"+name+"” said no to becoming the atrium, so the move stopped. Nothing was copied.")
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

@@ -2,6 +2,7 @@ package inkdraw
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"image"
 	"image/color"
@@ -12,6 +13,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/srwiley/rasterx"
 	"golang.org/x/image/font"
@@ -44,8 +46,12 @@ func PNGOf(pg *ink.Page, o Options, maxEdge int) ([]byte, error) {
 	if long := math.Max(w, h) * scale; long > float64(maxEdge) {
 		scale = float64(maxEdge) / math.Max(w, h)
 	}
+	if o.Deadline.IsZero() {
+		o.Deadline = time.Now().Add(DrawTime)
+	}
 	c := newPNG(x, y, w, h, scale, PaperFor(pg, o))
-	if !DrawPage(c, pg, o) {
+	c.deadline = o.Deadline
+	if !DrawPage(c, pg, o) || c.late {
 		return nil, ErrTooSlow // half a page would be read as the whole page
 	}
 	var b bytes.Buffer
@@ -68,6 +74,9 @@ type PNG struct {
 	scan   *rasterx.ScannerGV
 	fill   *rasterx.Filler
 	dasher *rasterx.Dasher
+
+	deadline time.Time // one even-odd fill can take longer than a page may, so it looks at the time itself
+	late     bool      // and stopped half way
 }
 
 func newPNG(x, y, w, h, scale float64, paper Color) *PNG {
@@ -146,11 +155,12 @@ func (p *PNG) Path(path Path, st Style) {
 		if st.EvenOdd {
 			// rasterx.ScannerGV ignores SetWinding (golang.org/x/image/vector is non-zero only),
 			// so even-odd fills use a scanline scanner fed by rasterx.Filler for curve flattening.
-			eo := &evenOddScanner{img: p.img, clip: p.cur.clip, col: st.Fill, blend: st.Blend}
+			eo := &evenOddScanner{img: p.img, clip: p.cur.clip, col: st.Fill, blend: st.Blend, deadline: p.deadline}
 			b := p.img.Bounds()
 			f := rasterx.NewFiller(b.Dx(), b.Dy(), eo)
 			p.feed(f, path, true)
 			f.Draw()
+			p.late = p.late || eo.late
 		} else {
 			p.paint(st.Fill, st.Blend)
 			p.feed(p.fill, path, true)
@@ -418,6 +428,9 @@ type evenOddScanner struct {
 	blend string
 	cur   fixed.Point26_6
 	edges []eoEdge
+
+	deadline time.Time // zero for none
+	late     bool      // the deadline passed half way
 }
 
 func (s *evenOddScanner) Start(a fixed.Point26_6)          { s.cur = a }
@@ -445,9 +458,10 @@ func (s *evenOddScanner) Draw() {
 	if len(s.edges) == 0 || s.clip.Empty() {
 		return
 	}
+	slices.SortFunc(s.edges, func(a, b eoEdge) int { return cmp.Compare(a.y0, b.y0) })
 	minY, maxY := s.edges[0].y0, s.edges[0].y1
 	for _, e := range s.edges[1:] {
-		minY, maxY = math.Min(minY, e.y0), math.Max(maxY, e.y1)
+		maxY = math.Max(maxY, e.y1)
 	}
 	yStart := max(s.clip.Min.Y, int(math.Floor(minY)))
 	yEnd := min(s.clip.Max.Y, int(math.Ceil(maxY)))
@@ -457,15 +471,23 @@ func (s *evenOddScanner) Draw() {
 	minX, maxX := s.clip.Min.X, s.clip.Max.X
 	cov := make([]float64, maxX-minX)
 	var xs []float64
+	var active []eoEdge // the edges the row may cross: added as the rows reach them, dropped once past
+	next := 0
 	for y := yStart; y < yEnd; y++ {
+		if !s.deadline.IsZero() && time.Now().After(s.deadline) {
+			s.late = true
+			return
+		}
 		clear(cov)
 		for sub := range 4 {
 			sy := float64(y) + (float64(sub)+0.5)/4
 			xs = xs[:0]
-			for _, e := range s.edges {
-				if e.y0 <= sy && sy < e.y1 {
-					xs = append(xs, e.x0+(sy-e.y0)*(e.x1-e.x0)/(e.y1-e.y0))
-				}
+			for ; next < len(s.edges) && s.edges[next].y0 <= sy; next++ {
+				active = append(active, s.edges[next])
+			}
+			active = slices.DeleteFunc(active, func(e eoEdge) bool { return e.y1 <= sy })
+			for _, e := range active {
+				xs = append(xs, e.x0+(sy-e.y0)*(e.x1-e.x0)/(e.y1-e.y0))
 			}
 			slices.Sort(xs)
 			for i := 0; i+1 < len(xs); i += 2 {
