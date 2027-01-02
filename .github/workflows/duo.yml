@@ -185,7 +185,9 @@ jobs:
           export DUOCTL_UDID="$id"
           app=$(find build/dd/Build/Products -name Styli.app -maxdepth 2 | head -1)
           bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl status_bar "$id" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
           xcrun simctl ui "$id" appearance light || true
+          xcrun simctl install "$id" "$app"
           mkdir -p duo-bar
           again() { for _ in 1 2 3; do "$@" && return; sleep 8; done; echo "::warning::did not work: $*"; return 1; }
           start() { xcrun simctl terminate "$id" "$bundle" >/dev/null 2>&1 || true; xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliSection "$@"; sleep 6; }
