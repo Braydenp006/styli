@@ -11,6 +11,10 @@ on:
         description: "Also put the Duo slides in the App Store Connect draft (from main only; never submits)"
         type: boolean
         default: false
+      bar:
+        description: "Also photograph the section bar in every pose, before and after a scroll"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -171,6 +175,35 @@ jobs:
                   img.rotate(90, expand=True).save(p)'
           ls duo-shots
 
+      # The bar stands somewhere else in each pose: open and folded, upright and on either side. Looked at by hand, never a slide.
+      - name: Photograph the bar in every pose
+        if: inputs.bar
+        working-directory: apple/Styli
+        run: |
+          id=${{ steps.duo.outputs.id }}
+          export DUOCTL_UDID="$id"
+          app=$(find build/dd/Build/Products -name Styli.app -maxdepth 2 | head -1)
+          bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl ui "$id" appearance light || true
+          mkdir -p duo-bar
+          again() { for _ in 1 2 3; do "$@" && return; sleep 8; done; echo "::warning::did not work: $*"; return 1; }
+          start() { xcrun simctl terminate "$id" "$bundle" >/dev/null 2>&1 || true; xcrun simctl launch "$id" "$bundle" -styliShots YES -styliSample YES -styliSection "$@"; sleep 6; }
+          # hinge, way up, display, and a scroll in the middle of the page
+          for pose in "open landscape 3 430 480 430 120" "open portrait 3 330 650 330 200" "close portrait 1 190 500 190 150" "close landscape 1 300 330 300 90" "close landscape-flipped 1 300 330 300 90"; do
+            read -r hinge way display x1 y1 x2 y2 <<< "$pose"
+            again duoctl "$hinge" || continue
+            start tabularium
+            again duoctl rotate "$way" || continue
+            sleep 3
+            shot() { xcrun simctl io "$id" screenshot --display="$display" "duo-bar/$hinge-$way-$1.png" || true; }
+            shot notes
+            for s in nexus audire trash; do start "$s"; shot "$s"; done
+            start tabularium -styliNote YES; shot note
+            start settings; shot settings
+            duoctl swipe "$x1" "$y1" "$x2" "$y2" || true; sleep 2; shot settings-scrolled
+          done
+          ls duo-bar
+
       - name: Frame the Duo slides
         run: |
           python3 apple/tools/appstore_shots.py apple/Styli/duo-shots apple/Styli/duo-slides
@@ -187,6 +220,7 @@ jobs:
           name: duo-pictures
           path: |
             apple/Styli/duo-shots/
+            apple/Styli/duo-bar/
             apple/Styli/duo-slides/iphone-duo/
           if-no-files-found: ignore
 
