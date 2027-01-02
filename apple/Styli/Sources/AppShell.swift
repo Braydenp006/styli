@@ -319,7 +319,8 @@ struct AppShell: View {
                         }
                 }
             }
-            // Padding, not a safe-area inset: rows that scroll sideways and the map would run on under the bar.
+            // Padding and a straight edge, not a safe-area inset: rows that scroll sideways and the map would run on under the bar.
+            .clipShape(BarEdge(trailing: rail?.trailing))
             .padding(.leading, rail?.trailing == false ? rail!.room : 0)
             .padding(.trailing, rail?.trailing == true ? rail!.room : 0)
             .environment(\.bottomBarDocked, true)
@@ -646,6 +647,15 @@ private struct BarRail {
     private static let edge: CGFloat = 34, camera: CGFloat = 80, clock: CGFloat = 196
     var top: CGFloat { !lying ? Self.clock : trailing ? Self.edge : Self.camera }
     var bottom: CGFloat { lying && trailing ? Self.camera : Self.edge }
+}
+
+/// Cuts the page off at the folded Duo's bar and nowhere else: shadows and what runs under the safe areas stay whole.
+private struct BarEdge: Shape {
+    let trailing: Bool? // the bar's side, nil without one
+    func path(in r: CGRect) -> Path {
+        let far: CGFloat = 2000, left = trailing == false ? r.minX : r.minX - far, right = trailing == true ? r.maxX : r.maxX + far
+        return Path(CGRect(x: left, y: r.minY - far, width: right - left, height: r.height + 2 * far))
+    }
 }
 
 /// The iPad's section bar, styled as the iPhone's tab bar: a capsule of liquid glass tinted with the surface colour (so its
