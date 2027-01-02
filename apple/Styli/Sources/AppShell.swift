@@ -650,7 +650,7 @@ private struct BarRail {
 }
 
 /// Cuts the page off at the folded Duo's bar and nowhere else: shadows and what runs under the safe areas stay whole.
-private struct BarEdge: Shape {
+private struct BarEdge: SwiftUI.Shape {
     let trailing: Bool? // the bar's side, nil without one
     func path(in r: CGRect) -> Path {
         let far: CGFloat = 2000, left = trailing == false ? r.minX : r.minX - far, right = trailing == true ? r.maxX : r.maxX + far
