@@ -2,7 +2,7 @@
 // computer that can record. Below the list, Audire's settings: when recordings are written up, where, and (on the
 // desktop app) the speech model and the programs that record and transcribe.
 import { api, ApiError } from "../api.js";
-import { h, setChildren, skeletons } from "../dom.js";
+import { h, setChildren, skeletons, words, nameAt } from "../dom.js";
 import { emptyPage } from "../artcards.js";
 import { icon, folderIcon } from "../icons.js";
 import { folderColor } from "../folders.js";
@@ -51,7 +51,11 @@ document.addEventListener("audire-changed", () => { if (element.isConnected) loa
 async function load() {
   const seq = ++loadSeq;
   clearTimeout(timer);
-  if (!settings) setChildren(list, skeletons(5, "fv-row"));
+  if (!settings) {
+    folderBox.hidden = true;
+    settingsBox.hidden = true;
+    setChildren(list, skeletons(5, rowSkeleton));
+  }
   try {
     const r = await api.get("/api/audire");
     if (seq !== loadSeq) return;
@@ -176,6 +180,12 @@ function drawList() {
   list.setAttribute("role", "list"); // rows again: a list holds only those
   setChildren(list, ...shown.map(row));
 }
+
+// A row before the recordings are read: row's own shape.
+const rowSkeleton = (i) => h("div", { class: "audire-swipe" }, h("div", { class: "fv-row audire-row" },
+  h("span", { class: "fv-name" }, h("span", { class: "fv-title" }, nameAt(i)), h("span", { class: "sty-chip" }, words("Written up"))),
+  h("span", { class: "fv-meta" }, words("12:34")), h("span", { class: "fv-meta" }, words("3 days ago")),
+  ["Rename", "Move", "Delete"].map((name) => h("span", { class: `sty-btn sty-btn--ghost audire-${name.toLowerCase()}` }, name))));
 
 function row(r) {
   const job = recorder()?.jobs.find((j) => j.note === r.note && j.error);
@@ -337,6 +347,7 @@ function drawSettings() {
   ];
   if (settings.device) parts.push(whereBox());
   if (canRecordHere()) parts.push(speechBox);
+  settingsBox.hidden = false;
   setChildren(settingsBox, ...parts);
   drawSpeech();
 }

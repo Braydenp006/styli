@@ -6,7 +6,7 @@
 // the tree), onto a breadcrumb or onto the Trash tab.
 import { startDone } from "../startcard.js";
 import { api, ApiError } from "../api.js";
-import { h, setChildren, skeletons } from "../dom.js";
+import { h, setChildren, skeletons, words, nameAt } from "../dom.js";
 import { icon, folderIcon, sealIcon } from "../icons.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
@@ -252,10 +252,23 @@ export function createFolderView(host) {
   const itemAt = (i) => items[i] ?? extras[i - items.length];
   const itemByKey = (key) => items.find((x) => x.key === key) ?? extras.find((x) => x.key === key);
 
+  const section = (label, cards) => (cards.length ? h("div", { class: "fv-section" }, h("p", { class: "fv-section-title", "aria-hidden": "true" }, label), h("div", { class: "fv-covers" }, cards)) : null);
+
+  // The covers before the notes are read, under the headings they will have: the folders are known already, the notes not.
+  function drawSkeleton() {
+    const cards = (n, page) => skeletons(n, (i) => h("div", { class: "sty-cover" }, page(), h("span", { class: "sty-cover-name" }, nameAt(i)), h("span", { class: "sty-cover-meta" }, words("Edited 3 days ago"))));
+    const notes = (n) => cards(n, () => h("div", { class: "sty-cover-page" }));
+    if (q) return setChildren(coverBox, h("div", { class: "fv-covers" }, notes(12)));
+    const p = prefs.get();
+    setChildren(coverBox, section("Pinned", folder ? [] : notes(p.pinFolders.length + p.pinNotes.length)),
+      section("Folders", kind === "all" ? childFolders(host.folders(), folder).map((path) => folderCard({ key: "f:" + path, kind: "folder", path, name: basename(path), count: null })) : []),
+      section("Files", notes(12)));
+  }
+
   // The covers under their headings, as the apps have them: what is pinned (on the first screen), the folders, the files.
   function drawCovers() {
     const card = (it) => (it.kind === "folder" ? folderCard(it) : coverCard(it));
-    const part = (label, list) => (list.length ? h("div", { class: "fv-section" }, h("p", { class: "fv-section-title", "aria-hidden": "true" }, label), h("div", { class: "fv-covers" }, list.map(card))) : null);
+    const part = (label, list) => section(label, list.map(card));
     const shown = items.slice(0, 300);
     if (q) return setChildren(coverBox, h("div", { class: "fv-covers" }, shown.map(card)));
     setChildren(coverBox, folder ? null : part("Pinned", [...items.filter(isPinned), ...extras]),
@@ -275,7 +288,7 @@ export function createFolderView(host) {
         h("button", { class: "sty-btn sty-btn--secondary", type: "button", onclick: load }, "Try again")));
     }
     // The first page is here but the rest is still on its way: show what there is.
-    if (!state.loaded && !(all.length && !state.loading)) { setChildren(coverBox, h("div", { class: "fv-covers" }, skeletons(12, "sty-cover"))); return setChildren(listEl); }
+    if (!state.loaded && !(all.length && !state.loading)) { drawSkeleton(); return setChildren(listEl); }
     items = buildItems();
     for (const k of [...picked]) if (!itemByKey(k)) picked.delete(k);
     if (items.length + extras.length) drawCovers(); else if (state.loaded) setChildren(coverBox, nothing());
@@ -412,8 +425,9 @@ export function createFolderView(host) {
     const el = h("div", { class: "sty-cover fv-folder-card", "data-key": it.key, "aria-hidden": "true" },
       h("div", { class: "sty-cover-page fv-folder-page", "aria-hidden": "true" }, folderIcon(folderColor(it.path), 64, 50)),
       h("span", { class: "sty-cover-name" }, it.name, isPinned(it) ? sealIcon(14) : null),
-      h("span", { class: "sty-cover-meta" }, `${it.count} ${it.count === 1 ? "file" : "files"}`),
+      h("span", { class: "sty-cover-meta" }, it.count == null ? words("12 files") : `${it.count} ${it.count === 1 ? "file" : "files"}`),
       h("div", { class: "fv-cover-actions", hidden: true }));
+    if (it.count == null) el.inert = true; // not counted yet: only its place (drawSkeleton)
     wire(el, it, indexOf(it));
     return el;
   }

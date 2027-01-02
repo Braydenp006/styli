@@ -84,7 +84,7 @@ struct RecordingDockVerticalContent: View {
         if (rec.note != nil || rec.starting) && !rec.expanded {
             VStack(spacing: StySize.space2) {
                 if rec.starting {
-                    RecordingSkeleton(vertical: true).transition(.opacity)
+                    RecordingSkeleton(kind: .standing).transition(.opacity)
                 } else {
                 Circle().fill(rec.paused ? Sty.inkMuted : Color.red).frame(width: 10, height: 10)
                 Text(Audire.clock(rec.elapsedMs)).font(StyType.caption).foregroundStyle(Sty.inkMuted).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
@@ -124,44 +124,49 @@ struct RecordingDockVerticalContent: View {
     }
 }
 
-/// While the recorder comes up (RecordingSkeleton in AudireScreen.kt): a quiet pulsing stand-in for the row, so the
-/// bar answers the tap at once instead of after the microphone and the note are ready.
+/// While the recorder comes up (RecordingSkeleton in AudireScreen.kt): the row it will be, with grey bars for its words and
+/// empty buttons, so the bar answers the tap at once and nothing moves when the microphone and the note are ready.
 struct RecordingSkeleton: View {
-    var vertical = false
-    @State private var lit = false
-    private var calm: Bool { StyA11y.calm }
+    enum Kind { case row, standing, popover }
+    var kind = Kind.row
 
     var body: some View {
         Group {
-            if vertical {
-                VStack(spacing: StySize.space2) {
-                    Circle().fill(Sty.raise).frame(width: 10, height: 10)
-                    Capsule().fill(Sty.raise).frame(width: 36, height: 12)
-                    Capsule().fill(Sty.raise).frame(width: 6, height: 52)
-                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
-                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
-                }
-            } else {
+            switch kind {
+            case .row:
                 HStack(spacing: StySize.space2) {
-                    Circle().fill(Sty.raise).frame(width: 12, height: 12)
-                    Capsule().fill(Sty.raise).frame(width: 84, height: 12)
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Sty.border)
-                            Capsule().fill(Sty.raise).frame(width: g.size.width * 0.3)
-                        }
+                    Circle().fill(Sty.borderStrong).frame(width: 12, height: 12)
+                    words("Recording", StyType.bodyStrong)
+                    words("0:00", StyType.ui)
+                    Capsule().fill(Sty.border).frame(height: 8).frame(minWidth: 32)
+                    button(34, StySize.touch); button(34, StySize.touch)
+                }
+            case .standing:
+                VStack(spacing: StySize.space2) {
+                    Circle().fill(Sty.borderStrong).frame(width: 10, height: 10)
+                    words("0:00", StyType.caption)
+                    Capsule().fill(Sty.border).frame(width: 6, height: 52)
+                    button(34, StySize.touch); button(34, StySize.touch)
+                }
+            case .popover:
+                HStack(spacing: StySize.space2) {
+                    button(36, 36); button(36, 36)
+                    HStack(spacing: 5) {
+                        Circle().fill(Sty.borderStrong).frame(width: 8, height: 8)
+                        words("0:00", StyType.caption)
                     }
-                    .frame(height: 8).frame(minWidth: 32)
-                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
-                    Circle().fill(Sty.raise).frame(width: 34, height: 34)
                 }
             }
         }
-        .opacity(lit ? 0.45 : 0.9)
-        .onAppear {
-            guard !calm else { return }
-            withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { lit = true }
-        }
-        .accessibilityHidden(true) // the pill around it says "Recording"
+        .stySkeleton() // the pill around it says "Recording"
+    }
+
+    private func words(_ text: String, _ font: Font) -> some View {
+        Text(text).font(font).monospacedDigit().foregroundStyle(Sty.inkMuted).lineLimit(1).fixedSize().redacted(reason: .placeholder)
+    }
+
+    private func button(_ size: CGFloat, _ room: CGFloat) -> some View {
+        StyShape.md.fill(Sty.raise).overlay { StyShape.md.strokeBorder(Sty.border, lineWidth: 1) }
+            .frame(width: size, height: size).frame(width: room, height: room)
     }
 }

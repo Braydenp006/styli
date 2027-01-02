@@ -2,7 +2,7 @@
 // Nothing here changes by itself. The maid never retries something it held
 // back, and a missing note is only ever moved to the trash when asked.
 import { api, ApiError } from "../api.js";
-import { h, setChildren, skeletons } from "../dom.js";
+import { h, setChildren, skeleton, words, nameAt } from "../dom.js";
 import { href } from "../router.js";
 import { relativeTime, fullDate } from "../time.js";
 import { openDialog, UserError } from "../dialogs.js";
@@ -31,13 +31,33 @@ const changed = () => document.dispatchEvent(new CustomEvent("attention-changed"
 export async function show() {
   document.title = "Atrium dashboard — Styli";
   preview = null;
-  setChildren(element, h("h1", { class: "view-title" }, "Atrium dashboard"), h("div", { class: "sk-cards" }, skeletons(4, "dash-card")));
+  drawSkeleton();
   await load();
   clearInterval(pollTimer);
   pollTimer = setInterval(() => {
     if (!element.isConnected) return clearInterval(pollTimer); // the person went elsewhere
     if (document.visibilityState === "visible") load();
   }, POLL_MS);
+}
+
+const MAID = "The maid prunes old versions and empties old trash, following your settings.";
+
+// The page before the atrium answers: draw's own layout, with the cards that need no answer as they are.
+function drawSkeleton() {
+  const card = (title, ...inside) => skeleton(h("section", { class: "dash-card" }, h("h2", {}, title), ...inside), true);
+  setChildren(element,
+    skeleton(h("div", { class: "dash-head" },
+      h("div", { class: "dash-title" }, h("h1", { class: "view-title" }, words("Your Atrium")), h("span", { class: "view-sub" }, words("Atrium · Linux · running · 0.2.1"))),
+      h("span", { class: "dash-state" }, words("Nothing needs your attention")))),
+    atriumTabs("dashboard"),
+    skeleton(h("div", { class: "banner", role: "note" }, h("span", { class: "grow" }, words("This Atrium holds the only full copy of your 100 notes. Make sure your backups include the vault folder: /home/me/Styli"))), true),
+    h("div", { class: "dash-grid" },
+      card("Cleanup", h("p", { class: "hint" }, MAID), h("p", {}, words("Last ran 3 hours ago.")), h("ul", { class: "plain-list" }, h("li", {}, words("Old versions: Nothing to delete.")), h("li", {}, words("Trash: Nothing to delete."))), h("p", { class: "hint" }, words(describeTimeCheck({ time_check: "off" }))),
+        h("div", { class: "card-actions" }, ["See what it would delete", "Run now"].map((name) => h("span", { class: "sty-btn sty-btn--secondary" }, name))), h("p", { class: "hint" }, "Change what it deletes in Settings.")),
+      card("Your vault", h("dl", { class: "facts" }, ["Notes", "Attached files", "Vault folder", "System", "Version"].map((name, i) => [h("dt", {}, name), h("dd", {}, nameAt(i))]))),
+      card("Devices", h("ul", { class: "device-rows" }, [0, 1, 2].map((i) => h("li", { class: "device-row" }, h("div", { class: "grow" }, h("strong", {}, nameAt(i)), h("div", { class: "hint" }, words("Last seen 3 hours ago.")))))),
+        h("div", { class: "card-actions" }, h("span", { class: "sty-btn sty-btn--secondary" }, "Pair or revoke in Settings"))),
+      ...soonCards()));
 }
 
 async function load() {
@@ -274,7 +294,7 @@ function maidCard(status) {
   } }, "See what it would delete");
   return h("section", { class: "dash-card", "aria-labelledby": "maid-title" },
     h("h2", { id: "maid-title" }, "Cleanup"),
-    h("p", { class: "hint" }, "The maid prunes old versions and empties old trash, following your settings."),
+    h("p", { class: "hint" }, MAID),
     ...lines,
     previewBox,
     h("div", { class: "card-actions" }, previewBtn,

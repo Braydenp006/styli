@@ -333,10 +333,9 @@ fun NexusScreen(lib: Library, root: File?, settings: AppSettings, onOpen: (NoteF
             // Linking on this tablet reads each note once; how far it is shows while it runs.
             var reading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
             LaunchedEffect(Unit) { while (true) { reading = withContext(Dispatchers.IO) { SyncCore.current?.linkingProgress() }; kotlinx.coroutines.delay(500) } }
-Box {
-                NexusSkeleton()
+            NexusSkeleton {
                 reading?.let { (done, total) ->
-                    Text("Linking your notes on this device: $done of $total", Modifier.padding(start = StySize.space5, top = 58.dp).background(sty.surface, StyShapes.Md).border(1.dp, sty.edge, StyShapes.Md)
+                    Text("Linking your notes on this device: $done of $total", Modifier.padding(StySize.space5).background(sty.surface, StyShapes.Md).border(1.dp, sty.edge, StyShapes.Md)
                         .padding(horizontal = StySize.space3, vertical = StySize.space2), color = sty.ink, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
                 }
             }
@@ -383,23 +382,24 @@ Box {
  * Clusters as one segmented control; and, with the map, a search bar with the clusters to pick from.
  */
 @Composable
-private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTopic: Int?, query: String, onQuery: (String) -> Unit,
+private fun NexusChrome(m: NexusMap?, asList: Boolean, pathsOpen: Boolean, onlyTopic: Int?, query: String, onQuery: (String) -> Unit,
                         onView: (Int) -> Unit, onTopic: (Int?) -> Unit) {
     val sty = LocalSty.current
-    val topics = remember(m) { m.groups().filter { it.first >= 0 } }
-    fun name(t: Int) = m.topicName.getOrNull(t)?.takeIf { it.isNotEmpty() } ?: "Cluster ${t + 1}"
+    val topics = remember(m) { m?.groups()?.filter { it.first >= 0 }.orEmpty() }
+    fun name(t: Int) = m?.topicName?.getOrNull(t)?.takeIf { it.isNotEmpty() } ?: "Cluster ${t + 1}"
     Column(Modifier.fillMaxWidth().background(sty.bg).padding(horizontal = StySize.space4, vertical = StySize.space3), verticalArrangement = Arrangement.spacedBy(StySize.space3)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Nexus", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge, maxLines = 1)
-                Text("${"%,d".format(m.size)} connected ${if (m.size == 1) "idea" else "ideas"} \u2022 ${if (asList) "List view" else if (pathsOpen) "Paths view" else "Graph view"}",
+                if (m == null) SkeletonText("100 connected ideas \u2022 Graph view", MaterialTheme.typography.bodySmall)
+                else Text("${"%,d".format(m.size)} connected ${if (m.size == 1) "idea" else "ideas"} \u2022 ${if (asList) "List view" else if (pathsOpen) "Paths view" else "Graph view"}",
                     color = sty.inkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
             HelpButton(1, "Nexus")
         }
         val picked = if (asList) 0 else if (pathsOpen) 1 else 2
         Row(Modifier.fillMaxWidth().stySoft(StyShapes.Md, sunk = true).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((k, label) in listOf("List", "Paths", "Clusters (${topics.size})").withIndex()) {
+            for ((k, label) in listOf("List", "Paths", if (m == null) "Clusters" else "Clusters (${topics.size})").withIndex()) {
                 val on = k == picked
                 Box(
                     Modifier.weight(1f).heightIn(min = 26.dp).tourTarget(listOf("nexus.list", "nexus.paths", "nexus.clusters")[k])
@@ -457,27 +457,38 @@ private fun NexusChrome(m: NexusMap, asList: Boolean, pathsOpen: Boolean, onlyTo
     }
 }
 
-/** While the map is asked for: the page's head and a faint chart, pulsing quietly where the real ones will land (NexusView.swift). */
+/** While the map is asked for: the page's own head, with grey bars for the words that need the map, over the chart with no notes on it (NexusView.swift). */
 @Composable
-private fun NexusSkeleton() {
+private fun NexusSkeleton(over: @Composable () -> Unit) {
     val sty = LocalSty.current
-    val calm = StyA11y.calm(LocalContext.current)
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "map skeleton").animateFloat(
-        0.95f, if (calm) 0.95f else 0.5f, androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "map skeleton",
-    )
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = StySize.space5).padding(top = StySize.space4).graphicsLayer { alpha = pulse }.semantics { contentDescription = "Reading the map" },
-        verticalArrangement = Arrangement.spacedBy(StySize.space3),
-    ) {
-        Text("Nexus", color = sty.ink, fontFamily = DisplayFont, style = MaterialTheme.typography.headlineLarge)
-        Box(Modifier.width(180.dp).height(12.dp).background(sty.raise, RoundedCornerShape(50)))
-        Row(horizontalArrangement = Arrangement.spacedBy(StySize.space2)) { repeat(3) { Box(Modifier.width(84.dp).height(34.dp).background(sty.raise, RoundedCornerShape(12.dp))) } }
-        Box(Modifier.fillMaxWidth().height(40.dp).background(sty.raise, RoundedCornerShape(14.dp)))
-        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().weight(1f)) {
-            val r = size.minDimension * 0.43f
-            for ((part, line) in listOf(1f to 2f, 0.62f to 1f, 0.3f to 1f)) drawCircle(sty.raise, r * part, style = androidx.compose.ui.graphics.drawscope.Stroke(line.dp.toPx()))
+    val bg = sty.bg.toArgb(); val ink = sty.ink.toArgb()
+    val context = LocalContext.current
+    val font = remember { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.marcellus_regular) ?: Typeface.SERIF }
+    val specks = remember { NexusSky.speckField(7, 260, 1500.0) }
+    val pulse = skeletonPulse()
+    Column(Modifier.fillMaxSize().semantics { contentDescription = "Reading the map" }) {
+        NexusChrome(null, false, false, null, "", {}, {}, {})
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = pulse.value }) {
+                val w = size.width / density; val h = size.height / density
+                drawIntoCanvas { cv ->
+                    val c = cv.nativeCanvas
+                    c.save(); c.scale(density, density)
+                    NexusSky.drawChart(c, w, h, nexusPaper(bg), ink, nexusDark(bg), w / 2, h / 2, min(w, h) * 0.41f / 1200f, specks, emptyList(), font)
+                    c.restore()
+                }
+            }
+            over()
         }
     }
+}
+
+/** Whether the chart is the dark one, by the theme's own paper, and that paper (nexus.js paperOf). */
+private fun nexusDark(bg: Int) = 0.299 * ((bg shr 16) and 255) + 0.587 * ((bg shr 8) and 255) + 0.114 * (bg and 255) < 128
+private fun nexusPaper(bg: Int): Int = if (nexusDark(bg)) mixTo(bg, 0, 0, 0, 0.25) else mixTo(bg, 214, 196, 160, 0.35)
+private fun mixTo(c: Int, r: Int, g: Int, b: Int, t: Double): Int {
+    fun ch(s: Int, to: Int) = Math.round(((c shr s) and 255) + (to - ((c shr s) and 255)) * t).toInt()
+    return (0xFF shl 24) or (ch(16, r) shl 16) or (ch(8, g) shl 8) or ch(0, b)
 }
 
 @Composable
@@ -528,12 +539,8 @@ private fun NexusChart(m: NexusMap, local: Map<String, NoteFile>?, root: File?, 
     val d = LocalDensity.current.density
     val scope = rememberCoroutineScope()
     val ink = sty.ink.toArgb(); val muted = sty.inkMuted.toArgb(); val honeyText = sty.honeyText.toArgb(); val bg = sty.bg.toArgb()
-    val dark = 0.299 * ((bg shr 16) and 255) + 0.587 * ((bg shr 8) and 255) + 0.114 * (bg and 255) < 128
-    fun mixTo(c: Int, r: Int, g: Int, b: Int, t: Double): Int {
-        fun ch(s: Int, to: Int) = Math.round(((c shr s) and 255) + (to - ((c shr s) and 255)) * t).toInt()
-        return (0xFF shl 24) or (ch(16, r) shl 16) or (ch(8, g) shl 8) or ch(0, b)
-    }
-    val paper = if (dark) mixTo(bg, 0, 0, 0, 0.25) else mixTo(bg, 214, 196, 160, 0.35) // nexus.js paperOf
+    val dark = nexusDark(bg)
+    val paper = nexusPaper(bg)
     val palette = NexusPalette.ALL[settings.nexusPalette].let { if (dark) it.dark else it.light }
     val faded = AppSettings.FADES[settings.nexusFade] // notes and links off the picked path (Settings, Nexus)
     val topicColour = remember(m, palette) { IntArray(m.tone.size) { NexusPalette.shade(palette, m.tone[it]) } }

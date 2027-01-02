@@ -3,7 +3,7 @@
 // Saving never deletes anything itself; afterwards the screen shows what the
 // next cleanup would delete under the new settings.
 import { api, ApiError } from "../api.js";
-import { h, setChildren, skeletons } from "../dom.js";
+import { h, setChildren, skeleton, words, nameAt } from "../dom.js";
 import { href } from "../router.js";
 import { openDialog } from "../dialogs.js";
 import { showToast } from "../toast.js";
@@ -81,7 +81,7 @@ export async function show(route) {
   const mine = ++seq;
   document.title = "Settings — Styli";
   stopAIPoll();
-  setChildren(element, h("h1", { class: "view-title" }, "Settings"), h("div", { class: "sk-cards" }, skeletons(4, "dash-card")));
+  drawSkeleton();
   try {
     const s = await api.get("/api/settings");
     if (mine !== seq) return;
@@ -95,6 +95,20 @@ export async function show(route) {
     setChildren(element, h("h1", { class: "view-title" }, "Settings"), errorBanner(err, show));
   }
 }
+
+// The page before the settings are read: its list of sections, and the one that will show.
+function drawSkeleton() {
+  const listed = (it) => (shownTitles?.size ? shownTitles.has(it.title) : !["Storage", "Desktop app", "Atrium lock"].includes(it.title));
+  const title = section === "keys" ? "Keyboard shortcuts" : section === "pair" ? "Devices" : activeGroup ?? "Look and feel";
+  setChildren(element, h("h1", { class: "view-title" }, "Settings"), h("p", { class: "view-sub" }, INTRO),
+    h("div", { class: "settings-body" },
+      skeleton(h("div", { class: "settings-nav" }, h("div", { class: "sty-search" }, icon("search", 18), h("input", { type: "search", placeholder: "Search settings" })), h("p", { class: "hint" }),
+        SECTIONS.map(({ group, items }) => h("div", { class: "settings-navgroup" }, h("h3", {}, group), h("div", { class: "settings-navcard" },
+          items.filter(listed).map((it) => h("span", { class: "settings-navbtn", "aria-current": String(it.title === title) }, pathIcon(it.icon, 20), h("span", {}, it.title), icon("chevron", 14)))))))),
+      h("div", { class: "settings-groups" }, skeleton(title === "Look and feel" ? lookCard()
+        : card(title, null, [0, 1, 2, 3].map((i) => h("div", { class: "setting" }, h("span", {}, nameAt(i)), h("span", { class: "sty-help" }, words("What this setting changes, in a few words."))))), true))));
+}
+const INTRO = "Sections marked “Whole atrium” change every device and are saved together. The rest stay on this one.";
 
 // ---- building the form ----
 
@@ -317,7 +331,7 @@ function draw() {
 
   setChildren(element,
     h("h1", { class: "view-title" }, "Settings"),
-    h("p", { class: "view-sub" }, "Sections marked “Whole atrium” change every device and are saved together. The rest stay on this one."),
+    h("p", { class: "view-sub" }, INTRO),
     errorSlot, notice,
 
     h("div", { class: "settings-body" }, nav, h("div", { class: "settings-groups" },
@@ -455,6 +469,8 @@ function showAtriumAway() {
 
 // ---- the list of sections: one is shown at a time ----
 let activeGroup = null; // the title of the section on show, kept while the form is redrawn
+let shownTitles = null; // the sections this atrium or device has, as last listed in this browser
+try { shownTitles = new Set(JSON.parse(localStorage.getItem("styli-sections"))); } catch { /* nothing kept */ }
 let query = ""; // what the search over the list holds
 const groupTitle = (c) => c.querySelector("h2").textContent;
 
@@ -468,6 +484,8 @@ function showGroup(card) {
 function buildNav() {
   const cards = [...element.querySelectorAll(".settings-card")];
   const byTitle = new Map(cards.map((c) => [groupTitle(c), c]));
+  shownTitles = new Set(byTitle.keys());
+  try { localStorage.setItem("styli-sections", JSON.stringify([...shownTitles])); } catch { /* no room: the usual list next time */ }
   const find = h("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings", value: query });
   const none = h("p", { class: "hint", role: "status" });
   const groups = SECTIONS.map(({ group, items }) => {

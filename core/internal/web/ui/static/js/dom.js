@@ -34,8 +34,17 @@ export function setChildren(el, ...children) {
   append(el, children);
 }
 
-// Grey stand-ins for [n] things while they load, each with the class of what it stands for, so nothing jumps when they
-// come. A screen reader hears "Loading" from the first.
-export function skeletons(n, cls) {
-  return Array.from({ length: n }, (_, i) => h("div", { class: `${cls} is-skeleton`, "aria-hidden": i ? "true" : false }, i ? null : h("span", { class: "sr-only", role: "status" }, "Loading")));
+// Grey bars in the place of words: [text] is only as long as the words that come, and wraps where they will.
+export const words = (text) => h("span", { class: "sk-words" }, text);
+const NAMES = ["Lecture notes", "Ideas", "Meeting with the team", "Reading list", "Plans"]; // as long as real names are
+export const nameAt = (i) => words(NAMES[i % NAMES.length]);
+
+// Stand-ins for [n] things while they load: make(i) draws one with the classes of the real one and bars for its words,
+// so it lies exactly where the real one lands. A screen reader hears "Loading" and nothing of the drawing.
+export const skeletons = (n, make) => Array.from({ length: n }, (_, i) => skeleton(make(i), i > 0));
+export function skeleton(el, silent = false) {
+  el.classList.add("is-skeleton");
+  el.inert = true; // nothing in it can be pressed or tabbed to
+  el.setAttribute("aria-hidden", "true");
+  return silent ? el : [h("span", { class: "sr-only", role: "status" }, "Loading"), el];
 }

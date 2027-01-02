@@ -65,20 +65,21 @@ struct NexusView: View {
 
     /// The page's head: its name and how many notes the map holds; search, clusters and help as squircle buttons; the
     /// List, Paths and Clusters views as one segmented control; and a search bar with the clusters to pick from.
-    private func chrome(_ m: NexusMap) -> some View {
-        let topics = m.groups().filter { $0.topic >= 0 }
+    private func chrome(_ m: NexusMap?) -> some View {
+        let topics = m?.groups().filter { $0.topic >= 0 } ?? []
         return VStack(alignment: .leading, spacing: StySize.space3) {
             HStack(alignment: .top, spacing: StySize.space2) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Nexus").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1).fixedSize()
                         .frame(minHeight: StySize.touch)
-                    Text("\(m.size.formatted()) connected \(m.size == 1 ? "idea" : "ideas") \u{2022} \(asList ? "List view" : pathsOpen ? "Paths view" : "Graph view")")
+                    Text("\(m?.size.formatted() ?? "100") connected \(m?.size == 1 ? "idea" : "ideas") \u{2022} \(asList ? "List view" : pathsOpen ? "Paths view" : "Graph view")")
                         .font(StyType.small).foregroundStyle(Sty.inkMuted).lineLimit(1)
+                        .redacted(reason: m == nil ? .placeholder : [])
                 }
                 Spacer(minLength: StySize.space2)
                 HelpButton(section: .nexus, look: .bordered)
             }
-            segments(topics.count)
+            segments(m == nil ? nil : topics.count)
             if !asList {
                 HStack(spacing: StySize.space2) {
                     Image(systemName: "magnifyingglass").font(StyType.caption).foregroundStyle(Sty.inkMuted)
@@ -93,7 +94,7 @@ struct NexusView: View {
                     Rectangle().fill(Sty.border).frame(width: 1, height: 16)
                     clusterMenu(m, topics) {
                         HStack(spacing: 4) {
-                            Text(onlyTopic.map { name(m, $0) } ?? "All clusters").font(StyType.small).lineLimit(1)
+                            Text(onlyTopic.flatMap { t in m.map { name($0, t) } } ?? "All clusters").font(StyType.small).lineLimit(1)
                             Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
                         }
                         .foregroundStyle(onlyTopic != nil ? Sty.honeyText : Sty.ink)
@@ -113,7 +114,7 @@ struct NexusView: View {
     private func name(_ m: NexusMap, _ t: Int) -> String { m.topicName[t].isEmpty ? "Cluster \(t + 1)" : m.topicName[t] }
 
     /// The clusters to step the rest of the map back from, biggest first, with the way back to all of them.
-    private func clusterMenu<L: View>(_ m: NexusMap, _ topics: [(topic: Int, notes: [Int])], @ViewBuilder label: () -> L) -> some View {
+    private func clusterMenu<L: View>(_ m: NexusMap?, _ topics: [(topic: Int, notes: [Int])], @ViewBuilder label: () -> L) -> some View {
         Menu {
             Button { withAnimation(styMotion(.easeInOut(duration: 0.2))) { onlyTopic = nil } } label: {
                 if onlyTopic == nil { Label("All clusters", systemImage: "checkmark") } else { Text("All clusters") }
@@ -121,7 +122,7 @@ struct NexusView: View {
             Divider()
             ForEach(topics, id: \.topic) { g in
                 Button { withAnimation(styMotion(.easeInOut(duration: 0.2))) { onlyTopic = g.topic; asList = false } } label: {
-                    let t = "\(name(m, g.topic)) (\(g.notes.count))"
+                    let t = "\(m.map { name($0, g.topic) } ?? "") (\(g.notes.count))"
                     if onlyTopic == g.topic { Label(t, systemImage: "checkmark") } else { Text(t) }
                 }
             }
@@ -130,14 +131,14 @@ struct NexusView: View {
     }
 
     /// List, Paths and Clusters: the views of the Nexus, the picked one filled with honey.
-    private func segments(_ clusters: Int) -> some View {
+    private func segments(_ clusters: Int?) -> some View {
         let picked = asList ? 0 : pathsOpen ? 1 : 2
         return HStack(spacing: 4) {
             segment("List", on: picked == 0) { asList = true; showPaths(false) }
                 .tourTarget("nexus.list")
             segment("Paths", on: picked == 1) { asList = false; showPaths(true) }
                 .tourTarget("nexus.paths")
-            segment("Clusters (\(clusters))", on: picked == 2) { asList = false; showPaths(false) }
+            segment(clusters.map { "Clusters (\($0))" } ?? "Clusters", on: picked == 2) { asList = false; showPaths(false) }
                 .tourTarget("nexus.clusters")
         }
         .padding(3)
@@ -162,20 +163,24 @@ struct NexusView: View {
         Group {
             switch load {
             case .loading:
-                NexusSkeleton()
-                    .padding(.leading, sideBarRoom).padding(.trailing, statusColumn)
-                    .overlay(alignment: .topLeading) {
-                        // Linking on this device reads each note once; how far it is shows while it runs.
-                        if let r = reading {
-                            Text("Linking your notes on this device: \(r.done) of \(r.total)").font(StyType.small).foregroundStyle(Sty.ink)
-                                .monospacedDigit().contentTransition(.numericText())
-                                .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
-                                .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
-                                .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd).strokeBorder(Sty.edge, lineWidth: 1) }
-                                .padding(.horizontal, StySize.space5).padding(.top, 58)
-                                .transition(.opacity)
+                // The page as it will be: its own head, with grey bars for the words that need the map, over the empty chart.
+                VStack(spacing: 0) {
+                    chrome(nil).padding(.leading, sideBarRoom).padding(.trailing, statusColumn).stySkeleton("Reading the map")
+                    NexusPlate().stySkeleton()
+                        .padding(.trailing, statusColumn > 0 ? 12 : 0).padding(.bottom, statusColumn > 0 ? 12 : 0)
+                        .overlay(alignment: .topLeading) {
+                            // Linking on this device reads each note once; how far it is shows while it runs.
+                            if let r = reading {
+                                Text("Linking your notes on this device: \(r.done) of \(r.total)").font(StyType.small).foregroundStyle(Sty.ink)
+                                    .monospacedDigit().contentTransition(.numericText())
+                                    .padding(.horizontal, StySize.space3).padding(.vertical, StySize.space2)
+                                    .background(Sty.surface, in: RoundedRectangle(cornerRadius: StySize.radiusMd))
+                                    .overlay { RoundedRectangle(cornerRadius: StySize.radiusMd).strokeBorder(Sty.edge, lineWidth: 1) }
+                                    .padding(StySize.space4)
+                                    .transition(.opacity)
+                            }
                         }
-                    }
+                }
                     .task(id: core.api != nil) {
                         guard let api = core.api else { reading = nil; return }
                         while !Task.isCancelled {
@@ -487,10 +492,7 @@ private struct NexusChart: View {
     @State private var offMap: String? // why a stop has no spot on the map
     private static let specks = NexusSky.speckField(7, 260, 1500.0)
 
-    private var dark: Bool {
-        let (r, g, b) = channels(Sty.bg, dark: scheme == .dark)
-        return 0.299 * r + 0.587 * g + 0.114 * b < 128
-    }
+    private var dark: Bool { nexusDark(scheme) }
 
     private func fly(_ to: NexusCam) {
         guard let from = view else { return }
@@ -812,11 +814,7 @@ private struct NexusChart: View {
         guard let v = view, let prep else { return }
         let w = size.width, h = size.height
         let dark = self.dark
-        let (br, bg, bb) = channels(Sty.bg, dark: dark)
-        func mix(_ r: Double, _ gg: Double, _ b: Double, _ t: Double) -> Color {
-            Color(.sRGB, red: (br + (r - br) * t).rounded() / 255, green: (bg + (gg - bg) * t).rounded() / 255, blue: (bb + (b - bb) * t).rounded() / 255)
-        }
-        let paper = dark ? mix(0, 0, 0, 0.25) : mix(214, 196, 160, 0.35) // nexus.js paperOf
+        let paper = nexusPaper(dark: dark)
         let palette = NexusPalette.ALL[settings.settings.nexusPalette.coerceIn(0, NexusPalette.ALL.count - 1)]
         let topicColour = m.tone.map { argb(NexusPalette.shade(dark ? palette.dark : palette.light, $0)) }
         let ink = Sty.ink, muted = Sty.inkMuted, honey = Sty.honeyText
@@ -1291,41 +1289,31 @@ private struct PathsSheet<Content: View>: View {
     }
 }
 
-
-/// While the map is asked for: the page's head and a faint chart that pulse quietly where the real ones will land, so the
-/// screen answers at once instead of showing a line of text.
-private struct NexusSkeleton: View {
-    @Environment(\.horizontalSizeClass) private var width
-    @State private var lit = false
+/// The chart before the map is read: the plate the real one is drawn on, in the same place and the same size, with no notes.
+private struct NexusPlate: View {
+    @Environment(\.colorScheme) private var scheme
+    private static let specks = NexusSky.speckField(7, 260, 1500.0)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: StySize.space3) {
-            Text("Nexus").font(StyType.title).foregroundStyle(Sty.ink).lineLimit(1)
-                .frame(minHeight: StySize.touch)
-            Capsule().fill(Sty.raise).frame(width: 180, height: 12)
-            HStack(spacing: StySize.space2) {
-                ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Sty.raise).frame(width: 84, height: 34) }
-            }
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Sty.raise).frame(height: 40)
-            GeometryReader { g in
-                let d = min(g.size.width, g.size.height) * 0.86
-                ZStack {
-                    Circle().strokeBorder(Sty.raise, lineWidth: 2).frame(width: d, height: d)
-                    Circle().strokeBorder(Sty.raise, lineWidth: 1).frame(width: d * 0.62, height: d * 0.62)
-                    Circle().strokeBorder(Sty.raise, lineWidth: 1).frame(width: d * 0.3, height: d * 0.3)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        Canvas { g, size in
+            let dark = nexusDark(scheme)
+            NexusSkyDraw.drawChart(g, w: size.width, h: size.height, paper: nexusPaper(dark: dark), line: Sty.ink, dark: dark,
+                                   cx: size.width / 2, cy: size.height / 2, scale: min(size.width, size.height) * 0.41 / 1200, specks: Self.specks, rings: [])
         }
-        .padding(.horizontal, width == .compact ? StySize.space3 : StySize.space6)
-        .padding(.top, StySize.space2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .opacity(lit ? 0.5 : 0.95)
-        .onAppear {
-            guard !StyA11y.calm else { return }
-            withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lit = true }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Reading the map")
     }
+}
+
+/// Whether the chart is the dark one: by the theme's own paper, which needn't follow the system.
+private func nexusDark(_ scheme: ColorScheme) -> Bool {
+    let (r, g, b) = channels(Sty.bg, dark: scheme == .dark)
+    return 0.299 * r + 0.587 * g + 0.114 * b < 128
+}
+
+/// The chart's paper (nexus.js paperOf).
+private func nexusPaper(dark: Bool) -> Color {
+    let (br, bg, bb) = channels(Sty.bg, dark: dark)
+    func mix(_ r: Double, _ gg: Double, _ b: Double, _ t: Double) -> Color {
+        Color(.sRGB, red: (br + (r - br) * t).rounded() / 255, green: (bg + (gg - bg) * t).rounded() / 255, blue: (bb + (b - bb) * t).rounded() / 255)
+    }
+    return dark ? mix(0, 0, 0, 0.25) : mix(214, 196, 160, 0.35)
 }

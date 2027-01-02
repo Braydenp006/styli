@@ -1,5 +1,6 @@
 package app.styli.ink
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.alpha
 import android.Manifest
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -230,27 +232,47 @@ private fun RecordCircle(label: String, d: String, face: Color, icon: Color, onC
 }
 
 /**
- * What the pill shows between Record being tapped and the microphone really recording: the recording's place at once,
- * a softly breathing placeholder rather than nothing. It cannot be tapped (there is nothing to pause or stop yet).
+ * What the pill shows between Record being tapped and the microphone really recording: the row it will be
+ * ([RecordingBarContent], or standing [RecordingBarVerticalContent]), with grey bars for its words and empty buttons. It
+ * cannot be tapped (there is nothing to pause or stop yet).
  */
 @Composable
 fun RecordingSkeleton(modifier: Modifier = Modifier, vertical: Boolean = false) {
     val sty = LocalSty.current
-    val pulse by rememberInfiniteTransition().animateFloat(
-        0.45f, 0.8f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(650), androidx.compose.animation.core.RepeatMode.Reverse), label = "skeleton breath",
-    )
-    Column(
-        modifier.padding(horizontal = StySize.space3, vertical = StySize.space2),
-        horizontalAlignment = if (vertical) Alignment.CenterHorizontally else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(StySize.space2),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2)) {
-            Box(Modifier.size(12.dp).clip(CircleShape).background(sty.inkMuted.copy(alpha = pulse)))
-            Box(Modifier.width(if (vertical) 44.dp else 72.dp).height(12.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
-        }
-        if (vertical) Box(Modifier.width(6.dp).height(52.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
-        else Box(Modifier.fillMaxWidth(0.4f).height(34.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
+    val pulse = skeletonPulse()
+    val button = @Composable { Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(34.dp).clip(StyShapes.Md).background(sty.raise).border(1.dp, sty.border, StyShapes.Md)) } }
+    if (vertical) Column(modifier.graphicsLayer { alpha = pulse.value }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(sty.borderStrong))
+        SkeletonText("0:00", MaterialTheme.typography.labelSmall)
+        Box(Modifier.width(6.dp).height(52.dp).clip(CircleShape).background(sty.border))
+        button(); button()
     }
+    else Row(modifier.graphicsLayer { alpha = pulse.value }.padding(horizontal = StySize.space4, vertical = StySize.space3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
+        Box(Modifier.size(12.dp).clip(CircleShape).background(sty.borderStrong))
+        SkeletonText("Recording", androidx.compose.material3.LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold))
+        SkeletonText("0:00", androidx.compose.material3.LocalTextStyle.current)
+        Box(Modifier.weight(1f).height(8.dp).clip(CircleShape).background(sty.border))
+        button(); button()
+    }
+}
+
+/** The quiet breathing of a page that stands in for itself while it loads; still when motion is off. */
+@Composable
+internal fun skeletonPulse(): androidx.compose.runtime.State<Float> {
+    val low = if (StyA11y.calm(LocalContext.current)) 0.95f else 0.5f
+    return rememberInfiniteTransition(label = "skeleton").animateFloat(
+        0.95f, low, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "skeleton",
+    )
+}
+
+/** A grey bar in the place of words still to come: as tall and as wide as [text] in [style], so nothing moves when they arrive. */
+@Composable
+internal fun SkeletonText(text: String, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
+    val bar = LocalSty.current.border
+    Text(text, modifier.clearAndSetSemantics { }.drawBehind {
+        val h = size.height * 0.6f
+        drawRoundRect(bar, androidx.compose.ui.geometry.Offset(0f, (size.height - h) / 2), androidx.compose.ui.geometry.Size(size.width, h), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+    }, color = Color.Transparent, style = style, maxLines = 1, softWrap = false)
 }
 
 /** Every recording in the notes, newest first, with Record and Audire's settings. */
@@ -565,16 +587,10 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
         )
     }
-    val l = list
+    val loading = list == null
+    val l = list.orEmpty()
     when {
-        l == null -> if (error == null) Column(Modifier.semantics { contentDescription = "Reading the recordings" }, verticalArrangement = Arrangement.spacedBy(StySize.space2)) {
-            repeat(4) {
-                Row(Modifier.padding(StySize.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3)) {
-                    Box(Modifier.size(20.dp).clip(CircleShape).background(sty.raise))
-                    RowSkeleton()
-                }
-            }
-        }
+        list == null && error != null -> Unit
         bare -> {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space2, Alignment.End)) {
                 OutlinedButton({ pickAudio.launch(AUDIO_TYPES) }) { Text("Import audio files") }
@@ -582,7 +598,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
             }
             EmptyPage(EmptyCards.Kind.AUDIRE, Modifier.aboveBar(), onRecord = { record() })
         }
-        l.isEmpty() && folders.isEmpty() && AudireLive.finishing.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
+        !loading && l.isEmpty() && folders.isEmpty() && AudireLive.finishing.isEmpty() -> Text("No recordings yet. Record makes a note in the Audire folder and keeps the audio and its transcript in it.", color = sty.inkMuted)
         else -> {
             val rootCount = l.count { Audire.folderOf(it, folders).isEmpty() }
             val hasSubs = folders.isNotEmpty()
@@ -614,7 +630,7 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                     ) { if (hasSubs) StyIcon(Ic.CHEVRON, sty.inkMuted, 18.dp) }
                     FolderIcon(sty.honey, Modifier.size(width = 24.dp, height = 19.dp))
                     Text("Audire", Modifier.padding(start = StySize.space2).weight(1f), color = if (rootSelected) sty.honeyText else sty.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                    Text("$rootCount", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
+                    if (loading) SkeletonText("12", MaterialTheme.typography.bodySmall) else Text("$rootCount", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 // The folders inside [parent], each with its own when unfolded: the sidebar's look, a step in per level.
                 @Composable
@@ -694,15 +710,11 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
                 if (inFolder != null && shown.isEmpty()) item { Text("Nothing in this folder yet. Long press a recording to move it here, or drag it onto this folder.", color = sty.inkMuted) }
                 // A recording that has just stopped is saved before its note can be listed: a skeleton row holds its place.
                 if (inFolder == null) items(AudireLive.finishing.filter { id -> l.none { it.note == id } }, key = { "finishing/$it" }) {
-                    Row(
-                        Modifier.animateItem().fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.edge, StyShapes.Md)
-                            .semantics { contentDescription = "A recording being saved" }.padding(StySize.space3),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
-                    ) {
-                        StyIcon(Ic.MIC, sty.inkMuted, 20.dp)
-                        RowSkeleton(Modifier.weight(1f))
-                        Text("Saving", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall)
-                    }
+                    CardSkeleton("A recording being saved", "Recording of today", Modifier.animateItem()) { Text("Saving", color = sty.inkMuted, style = MaterialTheme.typography.bodySmall) }
+                }
+                // Until they are read, the page is its own skeleton: its folders and order as they are, and cards for the recordings.
+                if (loading) items(4) { i ->
+                    CardSkeleton(if (i == 0) "Reading the recordings" else "", listOf("Meeting with the team", "Lecture", "Ideas for the garden", "Voice note")[i]) { SkeletonText("Written up", MaterialTheme.typography.bodySmall) }
                 }
                 items(shown, key = { it.note + "/" + it.audio }) { r ->
                     val origin = remember { floatArrayOf(0f, 0f) }
@@ -779,16 +791,28 @@ private fun AudireList(sync: SyncCore, ui: LibUi?, lib: Library?, onShow: (Strin
     }
 }
 
-/** A row's name and details while its note is still being made: two pulsing lines, as the list's skeleton. */
+/** A row's name and details while its note is still being made: the two lines they will be, as grey bars. */
 @Composable
-private fun RowSkeleton(modifier: Modifier = Modifier) {
+private fun RowSkeleton(modifier: Modifier = Modifier, title: String = "Recording of today") {
+    val pulse = skeletonPulse()
+    Column(modifier.graphicsLayer { alpha = pulse.value }) {
+        SkeletonText(title, MaterialTheme.typography.titleMedium)
+        SkeletonText("Jan 2, 2027 2:06 PM · 12:34", MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** A recording's card before the recordings are read (its own shape), or one being saved, which says so in [state]. */
+@Composable
+private fun CardSkeleton(says: String, title: String, modifier: Modifier = Modifier, state: @Composable () -> Unit) {
     val sty = LocalSty.current
-    val pulse by rememberInfiniteTransition().animateFloat(
-        0.45f, 0.9f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "row skeleton",
-    )
-    Column(modifier.padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(StySize.space1)) {
-        Box(Modifier.width(170.dp).height(12.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse)))
-        Box(Modifier.width(90.dp).height(10.dp).clip(CircleShape).background(sty.raise.copy(alpha = pulse * 0.7f)))
+    Row(
+        modifier.fillMaxWidth().styDepth(Depth.Raised, StyShapes.Md).clip(StyShapes.Md).background(sty.surface).border(1.dp, sty.edge, StyShapes.Md)
+            .semantics { contentDescription = says }.padding(StySize.space3),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StySize.space3),
+    ) {
+        StyIcon(Ic.MIC, sty.inkMuted, 20.dp)
+        RowSkeleton(Modifier.weight(1f), title)
+        state()
     }
 }
 

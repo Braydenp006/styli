@@ -1037,7 +1037,7 @@ private struct RecordingMic: View {
                     let attached = (currentNoteId.map { !$0.isEmpty } ?? false) && rec.note == currentNoteId
                     VStack(alignment: .leading, spacing: StySize.space2) {
                         if rec.starting {
-                            RecordingSkeleton().transition(.opacity)
+                            RecordingSkeleton(kind: .popover).transition(.opacity)
                         } else {
                             // All controls in one centered horizontal row: pause, stop, attach (or clock/attached).
                             HStack(spacing: StySize.space2) {

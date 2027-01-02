@@ -3,7 +3,7 @@
 // Above it, recovery candidates: versions a delete everywhere would otherwise
 // have thrown away, kept until someone decides.
 import { api, ApiError } from "../api.js";
-import { h, setChildren, skeletons } from "../dom.js";
+import { h, setChildren, skeletons, words, nameAt } from "../dom.js";
 import { emptyPage } from "../artcards.js";
 import { coverText } from "../folders.js";
 import { icon } from "../icons.js";
@@ -26,7 +26,7 @@ const list = h("div", { class: "fv-list trash-list", role: "grid", "aria-label":
 const selectBtn = h("button", { class: "sty-btn sty-btn--secondary", type: "button", "aria-pressed": "false", onclick: () => setSelecting(!selecting) }, "Select");
 const emptyBtn = h("button", { class: "sty-btn sty-btn--danger", type: "button", onclick: () => emptyDialog() }, "Empty trash");
 const intro = h("p", { class: "view-sub" });
-const recovery = h("section", { class: "recovery-section", "aria-labelledby": "recovery-title" });
+const recovery = h("section", { class: "recovery-section", hidden: true, "aria-labelledby": "recovery-title" });
 const coverBox = h("div", { class: "fv-covers" });
 const covers = new Map(); // id -> cover text
 const bulk = h("div", { class: "fv-actions", hidden: true, role: "toolbar", "aria-label": "Selected items" });
@@ -53,7 +53,15 @@ export async function show() {
 
 async function load() {
   const seq = ++loadSeq;
-  if (!loaded) setChildren(list, skeletons(6, "fv-row"));
+  if (!loaded) {
+    setChildren(intro, words("Items stay here for 30 days, then they are deleted for good."));
+    setChildren(coverBox, skeletons(6, (i) => h("div", { class: "sty-cover" }, h("div", { class: "sty-cover-page" }),
+      h("span", { class: "sty-cover-name" }, nameAt(i)), h("span", { class: "sty-cover-meta" }, words("Deleted 3 days ago")))));
+    setChildren(list, rowHead(), skeletons(6, (i) => h("div", { class: "fv-row tr-row" },
+      h("span", { class: "fv-name" }, icon("newnote", 20), h("span", { class: "fv-title" }, nameAt(i)), h("span", { class: "fv-count" }, words("Deleted for good in 27 days"))),
+      h("span", { class: "fv-where" }, words("Top level")), h("span", { class: "fv-when" }, words("3 days ago")),
+      h("span", { class: "tr-actions" }, h("span", { class: "sty-btn sty-btn--secondary" }, "Restore"), h("span", { class: "sty-btn sty-btn--danger" }, "Delete forever")))));
+  }
   try {
     const [trash, settings, rec] = await Promise.all([
       api.get("/api/trash"),
@@ -103,15 +111,19 @@ function draw() {
     drawBulk();
     return;
   }
-  const col = (key, label) => h("button", { class: "fv-colhead", type: "button", "aria-pressed": String(sortBy === key), onclick: () => { sortBy = key; draw(); } }, label);
   list.setAttribute("role", "grid"); // rows again: a grid holds only those
   list.setAttribute("aria-multiselectable", "true");
   setChildren(list,
-    h("div", { class: "fv-row tr-row fv-row--head", role: "row" },
-      h("span", { role: "columnheader" }, col("name", "Name")), h("span", { role: "columnheader", class: "fv-where" }, "Was in"),
-      h("span", { role: "columnheader", class: "fv-when" }, col("deleted", "Deleted")), h("span", { role: "columnheader" })),
+    rowHead(),
     sorted().map((t, i) => item(t, i)));
   drawBulk();
+}
+
+function rowHead() {
+  const col = (key, label) => h("button", { class: "fv-colhead", type: "button", "aria-pressed": String(sortBy === key), onclick: () => { sortBy = key; if (loaded) draw(); } }, label);
+  return h("div", { class: "fv-row tr-row fv-row--head", role: "row" },
+    h("span", { role: "columnheader" }, col("name", "Name")), h("span", { role: "columnheader", class: "fv-where" }, "Was in"),
+    h("span", { role: "columnheader", class: "fv-when" }, col("deleted", "Deleted")), h("span", { role: "columnheader" }));
 }
 
 function tick(t, title) {

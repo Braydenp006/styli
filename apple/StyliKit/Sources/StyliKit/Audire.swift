@@ -18,6 +18,11 @@ public struct AudireListed: Equatable, Identifiable {
     public var hasAudio: Bool
     public var lengthMs: Int64, made: Int64, state: String
     public var id: String { note + "/" + audio }
+
+    public init(note: String, title: String, path: String, audio: String, hasAudio: Bool, lengthMs: Int64, made: Int64, state: String) {
+        self.note = note; self.title = title; self.path = path; self.audio = audio
+        self.hasAudio = hasAudio; self.lengthMs = lengthMs; self.made = made; self.state = state
+    }
 }
 
 /// Settings, Audire: fill out by itself or only on a tap.

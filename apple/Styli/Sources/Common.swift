@@ -149,3 +149,27 @@ struct Chip: View {
             .background(background, in: Capsule())
     }
 }
+
+/// A page's own layout standing in for itself while it loads: it pulses quietly and can't be tapped. Words still to come
+/// are real words, redacted to grey bars, so each bar is as tall as its text and nothing moves when that arrives.
+private struct StySkeleton: ViewModifier {
+    let label: String?
+    @State private var lit = false
+
+    func body(content: Content) -> some View {
+        content
+            .allowsHitTesting(false)
+            .opacity(lit ? 0.5 : 0.95)
+            .onAppear {
+                guard !StyA11y.calm else { return }
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lit = true }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label ?? "")
+            .accessibilityHidden(label == nil)
+    }
+}
+
+extension View {
+    func stySkeleton(_ label: String? = nil) -> some View { modifier(StySkeleton(label: label)) }
+}

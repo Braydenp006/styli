@@ -577,7 +577,7 @@ struct AudireView: View {
             .tourTarget("audire.list")
             .environment(\.defaultMinListRowHeight, 0)
         } else {
-            ListSkeleton(rows: 4)
+            listSkeleton
         }
     }
 
@@ -597,52 +597,34 @@ struct AudireView: View {
     /// Whether the note is still being made here: recorded now, saved, transcribed or filled out.
     private func making(_ r: AudireListed) -> Bool { r.note == rec.note || rec.working[r.note] != nil || r.state == "filling" }
 
-    /// A row's name and details while its note is still being made: the list skeleton's two lines, pulsing.
+    /// A row's name and details while its note is still being made: the two lines they will be, as grey bars.
     private struct RowSkeleton: View {
-        @State private var lit = false
-
         var body: some View {
-            VStack(alignment: .leading, spacing: StySize.space1) {
-                Capsule().fill(Sty.raise).frame(width: 170, height: 12)
-                Capsule().fill(Sty.raise).frame(width: 90, height: 10).opacity(0.7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Recording of today").font(StyType.bodyStrong)
+                Text("Jan 2, 2027 at 2:06 PM · 12:34").font(StyType.small)
             }
-            .padding(.vertical, 3)
-            .opacity(lit ? 0.45 : 0.9)
-            .onAppear {
-                guard !StyA11y.calm else { return }
-                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { lit = true }
-            }
-            .accessibilityLabel("Being made")
+            .lineLimit(1).foregroundStyle(Sty.inkMuted).redacted(reason: .placeholder)
+            .stySkeleton("Being made")
         }
     }
 
-    /// While the recordings are read: a quiet pulsing stand-in for the list, so the page answers at once (the snappy rule:
-    /// work in the background, show where it will land).
-    private struct ListSkeleton: View {
-        let rows: Int
-        @State private var lit = false
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: StySize.space2) {
-                ForEach(0..<rows, id: \.self) { _ in
-                    HStack(spacing: StySize.space3) {
-                        Circle().fill(Sty.raise).frame(width: 20, height: 20)
-                        VStack(alignment: .leading, spacing: StySize.space1) {
-                            Capsule().fill(Sty.raise).frame(width: 170, height: 12)
-                            Capsule().fill(Sty.raise).frame(width: 90, height: 10).opacity(0.7)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(StySize.space2)
+    /// While the recordings are read: the page's own folders, sort row and cards, with grey bars for the words to come.
+    private var listSkeleton: some View {
+        VStack(alignment: .leading, spacing: StySize.space4) {
+            audireFolderTree([])
+            sortRow
+            VStack(spacing: StySize.space2) {
+                ForEach(0..<4, id: \.self) { i in
+                    row(AudireListed(note: "", title: ["Meeting with the team", "Lecture", "Ideas for the garden", "Voice note"][i], path: "", audio: "",
+                                     hasAudio: true, lengthMs: 754_000, made: 1_767_000_000_000, state: "filled"))
+                        .redacted(reason: .placeholder)
                 }
             }
-            .opacity(lit ? 0.45 : 0.9)
-            .onAppear {
-                guard !StyA11y.calm else { return }
-                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { lit = true }
-            }
-            .accessibilityLabel("Reading the recordings")
+            .padding(.vertical, StySize.space1)
+            Spacer(minLength: 0)
         }
+        .stySkeleton("Reading the recordings")
     }
 
     private func audireFolderTree(_ l: [AudireListed]) -> some View {
@@ -662,7 +644,7 @@ struct AudireView: View {
                 FolderIcon(color: Sty.honey).frame(width: 24, height: 19)
                 Text("Audire").font(StyType.body).foregroundStyle(rootSelected ? Sty.honeyText : Sty.ink).lineLimit(1).padding(.leading, StySize.space2)
                 Spacer(minLength: 0)
-                Text("\(rootCount)").font(StyType.small).foregroundStyle(Sty.inkMuted).padding(.trailing, StySize.space2)
+                Text("\(rootCount)").font(StyType.small).foregroundStyle(Sty.inkMuted).redacted(reason: list == nil ? .placeholder : []).padding(.trailing, StySize.space2)
             }
             .frame(maxWidth: .infinity, minHeight: StySize.touch, alignment: .leading)
             .background(dropOver == "Audire" || rootSelected ? Sty.honeyTint : Color.clear, in: StyShape.md)

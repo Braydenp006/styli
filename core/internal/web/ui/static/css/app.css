@@ -1233,17 +1233,12 @@ a.sty-btn { text-decoration: none; }
 .start-row:hover { background: var(--hover); }
 .emptycard, .emptycard.artcard { background: var(--bg); color: var(--ink); }
 .emptycard .emptypage { height: 100%; } .emptycard-close { position: absolute; top: var(--space-4); right: var(--space-4); }
-.is-skeleton { border-color: transparent; background: var(--hover); box-shadow: none; animation: sk-pulse 1.4s ease-in-out infinite; pointer-events: none; }
-.sty-cover.is-skeleton { height: 150px; } .dash-card.is-skeleton { min-height: 120px; }
-.fv-row.is-skeleton { display: block; margin: var(--space-2) var(--space-3); min-height: 32px; border: 0; border-radius: var(--radius-sm); }
-.sk-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
+/* A skeleton is the real thing's own markup with grey bars for its words (dom.js), so nothing moves when it comes. */
+.is-skeleton { animation: sk-pulse 1.4s ease-in-out infinite; pointer-events: none; }
+.sk-words { border-radius: var(--radius-sm); background: linear-gradient(var(--border), var(--border)) center / 100% .8em no-repeat; color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; user-select: none; }
+.is-skeleton .sty-cover-page { background: var(--hover); } .is-skeleton .sty-cover-name { text-overflow: clip; }
 @keyframes sk-pulse { 50% { opacity: .45; } }
 :root.calm .is-skeleton { animation: none; }
-.nexus-skeleton.is-skeleton { position: absolute; inset: 0; display: grid; place-items: center; background: transparent; }
-.nexus-skeleton[hidden] { display: none; }
-.nexus-sk-ring { grid-area: 1 / 1; width: min(72%, 420px); aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--hover); }
-.nexus-sk-ring--mid { width: min(45%, 260px); border-width: 1px; }
-.nexus-sk-ring--in { width: min(22%, 126px); border-width: 1px; }
 .dialog:focus-visible { outline: none; } /* a dialog with nothing to press yet has the focus itself */
 .update-lines { border-top: 1px solid var(--border); }
 .update-lines .banner-actions { margin: var(--space-2) 0; }

@@ -174,15 +174,14 @@ function create() {
   const stopFloat = h("div", { class: "nexus-stop-float", hidden: true, "aria-hidden": "true" });
   const said = h("p", { class: "sr-only", role: "status" }); // the picked note, for a screen reader
   const arranging = h("p", { class: "nexus-arranging", hidden: true, role: "status" });
-  const skeleton = h("div", { class: "nexus-skeleton is-skeleton", hidden: true, "aria-hidden": "true" }, h("span", { class: "nexus-sk-ring" }), h("span", { class: "nexus-sk-ring nexus-sk-ring--mid" }), h("span", { class: "nexus-sk-ring nexus-sk-ring--in" }));
-  const stage = h("div", { class: "nexus-stage" }, canvas, skeleton, said, arranging, label, tip, legend, card, stopFloat);
+  const stage = h("div", { class: "nexus-stage" }, canvas, said, arranging, label, tip, legend, card, stopFloat);
   const list = h("div", { class: "nexus-list", hidden: true });
   const msg = h("div", { class: "nexus-msg" });
   const listBtn = h("button", { class: "sty-btn sty-btn--secondary nexus-list-btn", type: "button", "aria-pressed": "false" }, icon("bullets", 16), "List");
   const pathsBtn = h("button", { class: "sty-btn sty-btn--secondary nexus-paths-btn", type: "button", "aria-pressed": "false" }, icon("route", 16), "Paths");
   const resetBtn = h("button", { class: "sty-icon-btn", type: "button", "aria-label": "Reset view", title: "Reset view" }, icon("restore", 18));
   const find = h("input", { type: "search", placeholder: "Search notes or folders", "aria-label": "Search notes or folders", autocomplete: "off", spellcheck: "false" });
-  const cluster = h("select", { class: "sty-input nexus-cluster", "aria-label": "Cluster" });
+  const cluster = h("select", { class: "sty-input nexus-cluster", "aria-label": "Cluster" }, h("option", { value: "" }, "All clusters (9)"));
   const tools = h("div", { class: "nexus-tools" }, h("label", { class: "sty-search" }, icon("search", 18), find), cluster, pathsBtn, listBtn, resetBtn);
   const panel = createPathsPanel({
     selected: (p, opts) => pathSelected(p, opts),
@@ -280,7 +279,7 @@ function create() {
   function draw() {
     const w = stage.clientWidth;
     const hh = stage.clientHeight;
-    if (!w || !hh || !state) return;
+    if (!w || !hh) return;
     const dpr = window.devicePixelRatio || 1;
     const pw = Math.round(w * dpr);
     const ph = Math.round(hh * dpr);
@@ -293,6 +292,7 @@ function create() {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, hh);
     drawChart(g, w, hh, chartOf(c, w, hh));
+    if (!state) return; // while the map loads: its own chart, with nothing on it yet
     g.save();
     g.beginPath();
     g.roundRect(13, 13, w - 26, hh - 26, Math.min(48, Math.min(w, hh) / 3)); // inside the chart's rounded inner frame (nexussky.js): notes never draw over the border
@@ -653,7 +653,7 @@ function create() {
       rings.push({ x: w / 2 + panX + cx * zoom, y: hh / 2 + panY + cy * zoom, r: (reach + 28) * zoom, color: c.topic[t] });
     });
     // Light: warm parchment. Dark: the same chart reversed, pale lines on deep ink.
-    return { paper: paperOf(c), line: c.ink, dark: c.dark, cx: w / 2 + panX, cy: hh / 2 + panY, scale: zoom * plateR() / CHART_RINGS[CHART_RINGS.length - 1], specks, rings, font: c.display };
+    return { paper: paperOf(c), line: c.ink, dark: c.dark, cx: w / 2 + panX, cy: hh / 2 + panY, scale: (state ? zoom * plateR() : Math.min(w, hh) * 0.41) / CHART_RINGS[CHART_RINGS.length - 1], specks, rings, font: c.display };
   }
 
   const paperOf = (c) => (c.dark ? mix(c.bg, [0, 0, 0], 0.25) : mix(c.bg, [214, 196, 160], 0.35));
@@ -1231,10 +1231,11 @@ function create() {
   async function load() {
     const mine = ++seq;
     if ((!state || stage.hidden) && list.hidden) {
-      tools.hidden = true;
+      tools.hidden = false;
+      tools.inert = true; // the real search and buttons, in their places, for when there is a map
       stage.hidden = false;
-      canvas.hidden = true;
-      skeleton.hidden = false;
+      canvas.classList.toggle("is-skeleton", !state);
+      draw();
     }
     status.textContent = "Loading…";
     setChildren(msg);
@@ -1268,8 +1269,8 @@ function create() {
       // The map on screen is still drawn while the topics are worked out, so nothing it is drawn from changes yet.
       const found_ = await topicsOff(newMeta, newSeeds);
       if (mine !== seq) return;
-      skeleton.hidden = true;
-      canvas.hidden = false;
+      tools.inert = false;
+      canvas.classList.remove("is-skeleton");
       meta = newMeta;
       adj = newAdj;
       seeds = newSeeds;
@@ -1327,8 +1328,7 @@ function create() {
       }
     } catch (err) {
       if (mine !== seq) return;
-      skeleton.hidden = true;
-      canvas.hidden = false;
+      canvas.classList.remove("is-skeleton");
       status.textContent = "";
       tools.hidden = true;
       stage.hidden = true;
@@ -1767,7 +1767,7 @@ function create() {
 
   // The canvas fills the tab, so the window resizing resizes it: refit.
   new ResizeObserver(() => {
-    if (!state) return;
+    if (!state) return draw();
     requestAnimationFrame(() => {
       if (focus >= 0) {
         const v = viewOn(focus);
