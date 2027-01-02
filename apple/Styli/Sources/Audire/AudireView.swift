@@ -493,7 +493,6 @@ struct AudireView: View {
                 headerButtons
             }
             .frame(minHeight: StySize.touch)
-            .padding(.trailing, statusColumn) // clear of the Duo's status icons
             .animation(styMotion(.snappy(duration: 0.2)), value: selecting)
             if selecting { selectionNote }
             Toggle(isOn: Binding(get: { !tapOnly }, set: { on in
@@ -507,6 +506,7 @@ struct AudireView: View {
             }
             .tint(Sty.honey)
         }
+        .padding(.trailing, statusColumn) // clear of the Duo's status icons, which reach down to the switch
     }
 
     @ViewBuilder private var listView: some View {

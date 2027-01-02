@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       bar:
-        description: "Also photograph the section bar in every pose, before and after a scroll"
+        description: "Photograph the section bar in every pose instead, before and after a scroll"
         type: boolean
         default: false
   push:
@@ -117,6 +117,7 @@ jobs:
       # The inner screen (display 3) with the Duo open, then the cover (display 1) with it shut. A picture that comes out
       # black was taken of a screen that was off, and is left out.
       - name: Photograph the app on the Duo
+        if: ${{ !inputs.bar }}
         working-directory: apple/Styli
         run: |
           id=${{ steps.duo.outputs.id }}
@@ -205,6 +206,7 @@ jobs:
           ls duo-bar
 
       - name: Frame the Duo slides
+        if: ${{ !inputs.bar }}
         run: |
           python3 apple/tools/appstore_shots.py apple/Styli/duo-shots apple/Styli/duo-slides
           # The raw pictures and the slides in the log too, small, so they can be looked at without the artifact.
